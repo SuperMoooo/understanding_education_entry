@@ -35,9 +35,9 @@ from .clean import GRAU_MAP, GRAUS_OK, LABEL_MAP, RENAMES
 
 SIT, CONC = "Situacao Apos 1 Ano", "Taxa de Conclusao"
 SHEETS = (SIT, CONC)
-KEY = ["CodigoUnidadeOrganica", "CodigoCurso", "Grau"]
-W_SIT = "NumeroInscritosPrimeiroAnoPrimeiraVez2Anos"
-W_CONC = "NumeroInscritosPrimeiroAnoPrimeiraVez"
+KEY = ["CodigoUnidadeOrganica", "CodigoCurso", "Grau"]  # one course, across editions
+W_SIT = "NumeroInscritosPrimeiroAnoPrimeiraVez2Anos"  # students who entered (2 cohorts)
+W_CONC = "NumeroInscritosPrimeiroAnoPrimeiraVez"  # students who entered (1 cohort)
 CONC_COLS = [
     "PercentagemConclusaoTempoEsperado",
     "PercentagemConclusaoTempoEsperadoMaisUmAno",
@@ -45,25 +45,30 @@ CONC_COLS = [
 ]
 ID_COLS = ["Estabelecimento", "CodigoEstabelecimento", "UnidadeOrganica",
            "CodigoUnidadeOrganica", "Natureza", "TipoEnsino", "NomeCurso", "CodigoCurso", "Grau"]
+# A course with none of these published has nothing to split into "left in year 1 / later".
+SITUATION_PERCENTAGES = [
+    "PercentagemNaoEncontradosEnsinoSuperior",
+    "PercentagemInscritosMesmoEstabelecimentoCurso",
+]
 
 
-def _ano(s: object) -> str | None:
-    """'2018/2019' or '2018/19' -> '2018/19'."""
-    m = re.fullmatch(r"(\d{4})/(\d{2}|\d{4})", str(s).strip())
-    return f"{m[1]}/{m[2][-2:]}" if m else None
+def _ano(label: object) -> str | None:
+    """'2018/2019' or '2018/19' -> '2018/19' (None if it is not an academic year)."""
+    match = re.fullmatch(r"(\d{4})/(\d{2}|\d{4})", str(label).strip())
+    return f"{match[1]}/{match[2][-2:]}" if match else None
 
 
 def _coortes(label: object) -> tuple[str, ...]:
     """'2019/20_2018/19' -> ('2018/19', '2019/20');  '2019/20_' -> ('2019/20',)."""
-    return tuple(sorted({a for a in map(_ano, str(label).split("_")) if a}))
+    return tuple(sorted({year for year in map(_ano, str(label).split("_")) if year}))
 
 
 def _peers(df: pd.DataFrame) -> pd.DataFrame:
     """Public polytechnics, degrees in scope, labels harmonised across editions."""
     df = df.copy()
-    for col, mapping in LABEL_MAP.items():
-        if col in df:
-            df[col] = df[col].replace(mapping)
+    for column, mapping in LABEL_MAP.items():
+        if column in df:
+            df[column] = df[column].replace(mapping)
     df["Grau"] = df["Grau"].replace(GRAU_MAP)
     return df[
         (df.get("TipoEnsino") == config.PEER_TIPO_ENSINO)
@@ -72,80 +77,110 @@ def _peers(df: pd.DataFrame) -> pd.DataFrame:
     ]
 
 
+def _situation(editions: list[pd.DataFrame]) -> pd.DataFrame:
+    """The situation-after-1-year rows with entrants, columns harmonised, and their cohorts."""
+    situation = _peers(pd.concat(editions, ignore_index=True))
+    for old, new in RENAMES.get(SIT, {}).items():
+        if old in situation:
+            situation[new] = situation[new].fillna(situation[old]) if new in situation else situation[old]
+    situation = situation[situation[W_SIT].notna() & (situation[W_SIT] > 0)].copy()
+    situation["coortes"] = situation["AnosInscritosPrimeiroAnoPrimeiraVez"].map(_coortes)
+    return situation
+
+
+def _conclusion(editions: list[pd.DataFrame]) -> pd.DataFrame:
+    """The conclusion rows with entrants, one per course x cohort, ready to be pooled.
+
+    For each rate k it adds k_n (graduates) and k_w (entrants), both empty where k was
+    not published, so that pooling two cohorts gives sum(k_n) / sum(k_w).
+    """
+    conclusion = _peers(pd.concat(editions, ignore_index=True))
+    conclusion = conclusion[conclusion[W_CONC].notna() & (conclusion[W_CONC] > 0)].copy()
+    conclusion["coorte"] = conclusion["AnoInscritosPrimeiroAnoPrimeiraVez"].map(_ano)
+    # a cohort could appear in more than one edition: keep the newest
+    conclusion = conclusion.sort_values("edicao").drop_duplicates([*KEY, "coorte"], keep="last")
+    for rate in CONC_COLS:
+        is_published = conclusion[rate].notna()
+        conclusion[f"{rate}_n"] = (conclusion[rate] * conclusion[W_CONC] / 100).where(is_published)
+        conclusion[f"{rate}_w"] = conclusion[W_CONC].where(is_published)
+    return conclusion
+
+
+def _pool_cohorts(conclusion: pd.DataFrame) -> pd.DataFrame:
+    """One row per course: the conclusion rates of its cohorts pooled into one."""
+    pooled = conclusion.groupby(KEY, as_index=False).agg(
+        coortes_conc=("coorte", lambda cohorts: tuple(sorted(cohorts))),
+        NumeroInscritosConclusao=(W_CONC, "sum"),
+        edicoes_conclusao=("edicao", lambda editions: "+".join(map(str, sorted(editions)))),
+        DuracaoCurso=("DuracaoCurso", "first"),
+        **{f"{rate}_{part}": (f"{rate}_{part}", "sum") for rate in CONC_COLS for part in ("n", "w")},
+    )
+    for rate in CONC_COLS:  # 0/0 -> empty when the rate was never published for the course
+        pooled[rate] = 100 * pooled[f"{rate}_n"] / pooled[f"{rate}_w"].replace(0, float("nan"))
+    return pooled
+
+
+def _split_path(edition: int, matched: pd.DataFrame) -> pd.DataFrame:
+    """The path of each matched course (situation + pooled conclusion) as % of entrants."""
+    path = matched[[column for column in ID_COLS if column in matched]].copy()
+    path.insert(0, "edicao", edition)
+    path.insert(1, "coortes", matched["coortes"].map(" + ".join))
+    path["edicoes_conclusao"] = matched["edicoes_conclusao"]
+    path["DuracaoCurso"] = matched["DuracaoCurso"]
+    path["NumeroNovosInscritos"] = matched[W_SIT]
+    path["NumeroInscritosConclusao"] = matched["NumeroInscritosConclusao"]
+    path["PercentagemSaiuEnsinoSuperior1Ano"] = matched["PercentagemNaoEncontradosEnsinoSuperior"]
+    path["PercentagemMudouCurso1Ano"] = (
+        matched["PercentagemOutroCursoMesmoEstabelecimento"].fillna(0)
+        + matched["PercentagemNoutroEstabelecimento"].fillna(0)
+    )
+    path["PercentagemContinuou1Ano"] = (
+        matched["PercentagemInscritosMesmoEstabelecimentoCurso"].fillna(0)
+        + matched["PercentagemDiplomadosCurso"].fillna(0)
+    )
+    for rate in CONC_COLS:
+        path[rate] = matched[rate]
+    # below 0 only when students not found after year 1 came back and finished
+    path["PercentagemSaiuDepois1Ano"] = (
+        path["PercentagemContinuou1Ano"] - path["PercentagemConclusaoTempoEsperadoMaisTresAnos"]
+    ).clip(lower=0)
+    has_situation = matched[SITUATION_PERCENTAGES].notna().any(axis=1).to_numpy()
+    return path[has_situation]
+
+
 def build(frames: dict[str, list[pd.DataFrame]]) -> pd.DataFrame | None:
     """frames: {sheet name: [one DataFrame per InfoCursos edition, all institutions]}."""
     if not frames.get(SIT) or not frames.get(CONC):
         return None
-    sit = _peers(pd.concat(frames[SIT], ignore_index=True))
-    for old, new in RENAMES.get(SIT, {}).items():
-        if old in sit:
-            sit[new] = sit[new].fillna(sit[old]) if new in sit else sit[old]
-    sit = sit[sit[W_SIT].notna() & (sit[W_SIT] > 0)].copy()
-    sit["coortes"] = sit["AnosInscritosPrimeiroAnoPrimeiraVez"].map(_coortes)
+    situation = _situation(frames[SIT])
+    conclusion = _conclusion(frames[CONC])
 
-    conc = _peers(pd.concat(frames[CONC], ignore_index=True))
-    conc = conc[conc[W_CONC].notna() & (conc[W_CONC] > 0)].copy()
-    conc["coorte"] = conc["AnoInscritosPrimeiroAnoPrimeiraVez"].map(_ano)
-    # a cohort could appear in more than one edition: keep the newest
-    conc = conc.sort_values("edicao").drop_duplicates([*KEY, "coorte"], keep="last")
-    for k in CONC_COLS:  # graduates (_n) and entrants (_w), only where the % was published
-        ok = conc[k].notna()
-        conc[f"{k}_n"] = (conc[k] * conc[W_CONC] / 100).where(ok)
-        conc[f"{k}_w"] = conc[W_CONC].where(ok)
-    rows = []
-    for (ed, grau), g in sit.groupby(["edicao", "Grau"]):
-        par = tuple(sorted({a for t in g["coortes"] for a in t}))
-        c = conc[(conc["Grau"] == grau) & conc["coorte"].isin(par)]
-        if c.empty:
+    paths = []
+    for (edition, grau), situation_of_edition in situation.groupby(["edicao", "Grau"]):
+        # the cohorts this edition follows, e.g. ('2018/19', '2019/20')
+        cohorts = tuple(sorted({year for pair in situation_of_edition["coortes"] for year in pair}))
+        same_cohorts = conclusion[(conclusion["Grau"] == grau) & conclusion["coorte"].isin(cohorts)]
+        if same_cohorts.empty:
             continue
-        cp = c.groupby(KEY, as_index=False).agg(
-            coortes_conc=("coorte", lambda x: tuple(sorted(x))),
-            NumeroInscritosConclusao=(W_CONC, "sum"),
-            edicoes_conclusao=("edicao", lambda x: "+".join(map(str, sorted(x)))),
-            DuracaoCurso=("DuracaoCurso", "first"),
-            **{f"{k}_{s}": (f"{k}_{s}", "sum") for k in CONC_COLS for s in ("n", "w")},
+        pooled = _pool_cohorts(same_cohorts)
+        matched = situation_of_edition.merge(
+            pooled[[*KEY, "coortes_conc", "NumeroInscritosConclusao", "edicoes_conclusao",
+                    "DuracaoCurso", *CONC_COLS]],
+            on=KEY,
+            how="inner",
         )
-        for k in CONC_COLS:  # pooled over the cohorts; 0/0 -> NaN when never published
-            cp[k] = 100 * cp[f"{k}_n"] / cp[f"{k}_w"].replace(0, float("nan"))
-        m = g.merge(cp[[*KEY, "coortes_conc", "NumeroInscritosConclusao", "edicoes_conclusao",
-                        "DuracaoCurso", *CONC_COLS]], on=KEY, how="inner")
         # same students only: every cohort of the course in "Situacao" has its conclusion row
         # (a 4-year licenciatura has another cohort in the same conclusion edition)
-        m = m[m["coortes"] == m["coortes_conc"]]
-        if m.empty:
+        matched = matched[matched["coortes"] == matched["coortes_conc"]]
+        if matched.empty:
             continue
-        out = m[[c for c in ID_COLS if c in m]].copy()
-        out.insert(0, "edicao", ed)
-        out.insert(1, "coortes", m["coortes"].map(" + ".join))
-        out["edicoes_conclusao"] = m["edicoes_conclusao"]
-        out["DuracaoCurso"] = m["DuracaoCurso"]
-        out["NumeroNovosInscritos"] = m[W_SIT]
-        out["NumeroInscritosConclusao"] = m["NumeroInscritosConclusao"]
-        out["PercentagemSaiuEnsinoSuperior1Ano"] = m["PercentagemNaoEncontradosEnsinoSuperior"]
-        out["PercentagemMudouCurso1Ano"] = (
-            m["PercentagemOutroCursoMesmoEstabelecimento"].fillna(0)
-            + m["PercentagemNoutroEstabelecimento"].fillna(0)
-        )
-        out["PercentagemContinuou1Ano"] = (
-            m["PercentagemInscritosMesmoEstabelecimentoCurso"].fillna(0)
-            + m["PercentagemDiplomadosCurso"].fillna(0)
-        )
-        for k in CONC_COLS:
-            out[k] = m[k]
-        # below 0 only when students not found after year 1 came back and finished
-        out["PercentagemSaiuDepois1Ano"] = (
-            out["PercentagemContinuou1Ano"] - out["PercentagemConclusaoTempoEsperadoMaisTresAnos"]
-        ).clip(lower=0)
-        # a course whose situation % were all suppressed has nothing to split
-        sit_pct = ["PercentagemNaoEncontradosEnsinoSuperior",
-                   "PercentagemInscritosMesmoEstabelecimentoCurso"]
-        out = out[m[sit_pct].notna().any(axis=1).to_numpy()]
-        rows.append(out)
-    if not rows:
+        paths.append(_split_path(edition, matched))
+    if not paths:
         return None
-    res = pd.concat(rows, ignore_index=True)
-    res["eh_instituicao"] = (
-        (res["CodigoEstabelecimento"].astype(str).str.strip() == config.INSTITUTION_CODE)
-        | res["Estabelecimento"].str.contains(config.INSTITUTION_NAME_REGEX)
+
+    result = pd.concat(paths, ignore_index=True)
+    result["eh_instituicao"] = (
+        (result["CodigoEstabelecimento"].astype(str).str.strip() == config.INSTITUTION_CODE)
+        | result["Estabelecimento"].str.contains(config.INSTITUTION_NAME_REGEX)
     )
-    return res.sort_values(["edicao", "Grau", "Estabelecimento", "NomeCurso"]).reset_index(drop=True)
+    return result.sort_values(["edicao", "Grau", "Estabelecimento", "NomeCurso"]).reset_index(drop=True)

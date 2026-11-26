@@ -20,79 +20,92 @@ TEXT_COLS = {
     "AnosInscritosPrimeiroAnoPrimeiraVez", "AnoInscritosPrimeiroAnoPrimeiraVez", "AnoLetivo",
     "AnosLetivosDiplomados", "Fonte", "AmostraAceite", "DuracaoCurso",
 }
+HEADER_SEARCH_ROWS = 15  # the header row is always within the first rows of a sheet
+# A column becomes numeric only if at least 90 % of its values parse as numbers; otherwise it
+# holds labels such as "2019/20" and a few stray numbers must not turn the rest into blanks.
+MIN_NUMERIC_SHARE = 0.9
 
 
 def edition_of(path: Path) -> int | None:
-    m = re.search(r"(\d{4})", path.stem)
-    return int(m.group(1)) if m else None
+    """The edition year in the file name (Infocursos_2026.xlsx -> 2026)."""
+    match = re.search(r"(\d{4})", path.stem)
+    return int(match.group(1)) if match else None
 
 
 def _header_row(raw: pd.DataFrame) -> int | None:
-    for i in range(min(15, len(raw))):
-        if "Estabelecimento" in raw.iloc[i].astype(str).str.strip().tolist():
-            return i
+    """Index of the row that holds the column names (it contains "Estabelecimento")."""
+    for row in range(min(HEADER_SEARCH_ROWS, len(raw))):
+        if "Estabelecimento" in raw.iloc[row].astype(str).str.strip().tolist():
+            return row
     return None
 
 
 def read_workbook(path: Path) -> dict[str, pd.DataFrame]:
     """Return {sheet_name: tidy DataFrame} for every data sheet in one edition."""
-    out: dict[str, pd.DataFrame] = {}
-    sheets = pd.read_excel(path, sheet_name=None, header=None, dtype=str)
-    for name, raw in sheets.items():
-        h = _header_row(raw)
-        if h is None:
+    sheets: dict[str, pd.DataFrame] = {}
+    raw_sheets = pd.read_excel(path, sheet_name=None, header=None, dtype=str)
+    for name, raw in raw_sheets.items():
+        header = _header_row(raw)
+        if header is None:
             continue  # e.g. "Nota Técnica"
-        df = raw.iloc[h + 1:].copy()
-        df.columns = [str(c).strip() for c in raw.iloc[h]]
-        df = df.loc[:, [c for c in df.columns if c and c != "nan"]]
-        df = df.dropna(how="all")
-        df = df[df["Estabelecimento"].notna()]
-        for c in df.columns:
-            if c in TEXT_COLS or c.startswith(TEXT_COLS_PREFIX):
-                df[c] = df[c].str.strip()
-            else:
-                conv = pd.to_numeric(df[c], errors="coerce")
-                # keep as text if the column is not really numeric (e.g. year labels)
-                if conv.notna().sum() >= df[c].notna().sum() * 0.9:
-                    df[c] = conv
-        df.insert(0, "edicao", edition_of(path))
-        out[name.strip()] = df.reset_index(drop=True)
-    return out
+        sheet = raw.iloc[header + 1:].copy()
+        sheet.columns = [str(column).strip() for column in raw.iloc[header]]
+        sheet = sheet.loc[:, [column for column in sheet.columns if column and column != "nan"]]
+        sheet = sheet.dropna(how="all")
+        sheet = sheet[sheet["Estabelecimento"].notna()]  # drops footnotes below the table
+        for column in sheet.columns:
+            if column in TEXT_COLS or column.startswith(TEXT_COLS_PREFIX):
+                sheet[column] = sheet[column].str.strip()
+                continue
+            as_numbers = pd.to_numeric(sheet[column], errors="coerce")
+            if as_numbers.notna().sum() >= sheet[column].notna().sum() * MIN_NUMERIC_SHARE:
+                sheet[column] = as_numbers
+        sheet.insert(0, "edicao", edition_of(path))
+        sheets[name.strip()] = sheet.reset_index(drop=True)
+    return sheets
 
 
 def is_institution(df: pd.DataFrame) -> pd.Series:
+    """True for the rows of the institution (by code, or by name for editions without code)."""
     by_code = df.get("CodigoEstabelecimento", pd.Series("", index=df.index)).astype(str).str.strip()
     by_name = df["Estabelecimento"].astype(str).str.contains(config.INSTITUTION_NAME_REGEX, regex=True)
     return (by_code == config.INSTITUTION_CODE) | by_name
 
 
 def _first_col(df: pd.DataFrame, prefix: str) -> str | None:
-    return next((c for c in df.columns if c.startswith(prefix)), None)
+    """The first column whose name starts with `prefix`."""
+    return next((column for column in df.columns if column.startswith(prefix)), None)
 
 
 def peer_comparison(df: pd.DataFrame) -> pd.DataFrame | None:
     """Weighted averages of the 'Percentagem*' columns by institution and degree,
     for public polytechnics. Weight = the first 'Numero*' column of the sheet."""
-    pct = [c for c in df.columns if c.startswith("Percentagem")]
-    w = _first_col(df, "Numero")
-    if not pct or w is None:
+    percentage_columns = [column for column in df.columns if column.startswith("Percentagem")]
+    weight = _first_col(df, "Numero")
+    if not percentage_columns or weight is None:
         return None
-    sub = df[
+    peers = df[
         (df.get("TipoEnsino") == config.PEER_TIPO_ENSINO)
         & (df.get("Natureza") == config.PEER_NATUREZA)
         & (df["Grau"].isin(config.GRAUS_COMPARACAO))
     ].copy()
-    if sub.empty:
+    if peers.empty:
         return None
-    sub = sub[sub[w].notna() & (sub[w] > 0)]
+    peers = peers[peers[weight].notna() & (peers[weight] > 0)]
     rows = []
-    for (est, grau), g in sub.groupby(["Estabelecimento", "Grau"]):
-        row = {"edicao": g["edicao"].iat[0], "Estabelecimento": est, "Grau": grau,
-               "n_cursos": len(g), w: g[w].sum()}
-        for c in pct:
-            ok = g[c].notna()
-            row[c] = (g.loc[ok, c] * g.loc[ok, w]).sum() / g.loc[ok, w].sum() if ok.any() else None
+    for (institution, grau), courses in peers.groupby(["Estabelecimento", "Grau"]):
+        row = {"edicao": courses["edicao"].iat[0], "Estabelecimento": institution, "Grau": grau,
+               "n_cursos": len(courses), weight: courses[weight].sum()}
+        for column in percentage_columns:
+            # each % ignores the courses where it was not published
+            is_published = courses[column].notna()
+            row[column] = (
+                (courses.loc[is_published, column] * courses.loc[is_published, weight]).sum()
+                / courses.loc[is_published, weight].sum()
+                if is_published.any()
+                else None
+            )
         rows.append(row)
-    res = pd.DataFrame(rows)
-    res["eh_instituicao"] = res["Estabelecimento"].str.contains(config.INSTITUTION_NAME_REGEX)
-    return res.sort_values(["Grau", "Estabelecimento"]).reset_index(drop=True)
+    comparison = pd.DataFrame(rows)
+    comparison["eh_instituicao"] = comparison["Estabelecimento"].str.contains(config.INSTITUTION_NAME_REGEX)
+    return comparison.sort_values(["Grau", "Estabelecimento"]).reset_index(drop=True)

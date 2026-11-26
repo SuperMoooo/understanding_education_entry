@@ -5,9 +5,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SOURCES_CSV = ROOT / "sources.csv"
 RAW_DIR = ROOT / "data" / "raw"  # 1. fetch: original files
-INTERIM_DIR = (
-    ROOT / "data" / "interim"
-)  # 2. build: extracted, filtered to the institution
+INTERIM_DIR = ROOT / "data" / "interim"  # 2. build: extracted, filtered to the institution
 PROCESSED_DIR = ROOT / "data" / "processed"  # 3. clean: ready for analysis
 MANIFEST_CSV = ROOT / "data" / "manifest.csv"
 INTERIM_XLSX = INTERIM_DIR / "ipt_extraido.xlsx"

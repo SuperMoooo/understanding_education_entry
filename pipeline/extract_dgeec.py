@@ -33,60 +33,75 @@ COLUMNS = {
     },
 }
 
-YEAR = r"(\d{4}/\d{4})"
-NUM = r"(\d{1,3}(?: \d{3})*|\d+)"  # "5 162" or "5162"
-PCT = r"(\d+)%"
+YEAR = r"(\d{4}/\d{4})"  # "2020/2021"
+NUM = r"(\d{1,3}(?: \d{3})*|\d+)"  # a count, with or without a space for thousands: "5 162" or "5162"
+PCT = r"(\d+)%"  # "52%"
+INSTITUTION_PERCENTAGES = 4  # the per-institution table has 4 % columns after the count
 
 
 def _pages(path: Path) -> list[str]:
+    """The text of every page of a PDF ("" for a page without text)."""
     with pdfplumber.open(path) as pdf:
-        return [p.extract_text() or "" for p in pdf.pages]
+        return [page.extract_text() or "" for page in pdf.pages]
 
 
-def _num(s: str) -> int:
-    return int(s.replace(" ", ""))
+def _to_int(number: str) -> int:
+    """'5 162' -> 5162 (the reports separate thousands with a space)."""
+    return int(number.replace(" ", ""))
 
 
 def _tabela1(text: str, n_pct: int) -> list[tuple]:
+    """Rows of "Tabela 1" (national series): (year, graduates, % ...), one per year.
+
+    Only the text between "Tabela 1" and "Tabela 2" is searched, so other tables with the
+    same shape are not picked up. A row is a whole line: year, count, then n_pct percentages.
+    """
     start = text.find("Tabela 1")
-    end = text.find("Tabela 2", start)
     if start < 0:
         return []
-    block = text[start:end if end > 0 else None]
-    rx = re.compile(rf"^{YEAR}\s+{NUM}" + rf"\s+{PCT}" * n_pct + r"\s*$", re.M)
-    return [(m.group(1), _num(m.group(2)), *map(int, m.groups()[2:])) for m in rx.finditer(block)]
+    end = text.find("Tabela 2", start)
+    table = text[start:end if end > 0 else None]
+    row_pattern = re.compile(rf"^{YEAR}\s+{NUM}" + rf"\s+{PCT}" * n_pct + r"\s*$", re.M)
+    return [
+        (match.group(1), _to_int(match.group(2)), *map(int, match.groups()[2:]))
+        for match in row_pattern.finditer(table)
+    ]
 
 
 def extract(path: Path, parser: str, source_id: str) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Return (institution rows, national rows) from one report."""
-    cols = COLUMNS[parser]
+    columns = COLUMNS[parser]
     pages = _pages(path)
     text = "\n".join(pages)
 
-    nat = _tabela1(text, len(cols["nacional"]) - 1)
-    years = [r[0] for r in nat]
-    national = pd.DataFrame(nat, columns=["ano_letivo_diploma", *cols["nacional"]])
+    national_rows = _tabela1(text, len(columns["nacional"]) - 1)
+    years = [row[0] for row in national_rows]
+    national = pd.DataFrame(national_rows, columns=["ano_letivo_diploma", *columns["nacional"]])
 
-    rx = re.compile(rf"{config.INSTITUTION_NAME_REGEX}\s+{NUM}" + rf"\s+{PCT}" * 4)
-    hits = []
-    for pno, page in enumerate(pages, 1):
+    # the institution's name, its count of graduates, then the percentages
+    institution_row = re.compile(
+        rf"{config.INSTITUTION_NAME_REGEX}\s+{NUM}" + rf"\s+{PCT}" * INSTITUTION_PERCENTAGES
+    )
+    found = []
+    for page_number, page in enumerate(pages, 1):
         for line in page.splitlines():
-            m = rx.search(line)
-            if m:
-                hits.append((pno, _num(m.group(1)), *map(int, m.groups()[1:])))
-    inst = pd.DataFrame(hits, columns=["pagina", *cols["ies"]])
-    if len(hits) == len(years):
-        inst.insert(0, "ano_letivo_diploma", years)
-        inst["verificar"] = ""
+            match = institution_row.search(line)
+            if match:
+                found.append((page_number, _to_int(match.group(1)), *map(int, match.groups()[1:])))
+    institution = pd.DataFrame(found, columns=["pagina", *columns["ies"]])
+    # the year is assigned by order (see the module docstring); only safe if the counts match
+    if len(found) == len(years):
+        institution.insert(0, "ano_letivo_diploma", years)
+        institution["verificar"] = ""
     else:
-        inst.insert(0, "ano_letivo_diploma", None)
-        inst["verificar"] = f"{len(hits)} linhas vs {len(years)} anos: confirmar no PDF"
-        print(f"  ! {source_id}: {len(hits)} institution rows but {len(years)} years in Tabela 1")
+        institution.insert(0, "ano_letivo_diploma", None)
+        institution["verificar"] = f"{len(found)} linhas vs {len(years)} anos: confirmar no PDF"
+        print(f"  ! {source_id}: {len(found)} institution rows but {len(years)} years in Tabela 1")
 
-    for df in (inst, national):
-        df["fonte"] = source_id
-        df["relatorio_ate"] = max(years) if years else None
-    return inst, national
+    for table in (institution, national):
+        table["fonte"] = source_id
+        table["relatorio_ate"] = max(years) if years else None
+    return institution, national
 
 
 def combine(frames: list[pd.DataFrame], value_cols: list[str]) -> pd.DataFrame:
@@ -94,11 +109,10 @@ def combine(frames: list[pd.DataFrame], value_cols: list[str]) -> pd.DataFrame:
     reports disagree."""
     if not frames:
         return pd.DataFrame()
-    allrows = pd.concat(frames, ignore_index=True).dropna(subset=["ano_letivo_diploma"])
-    allrows = allrows.sort_values(["ano_letivo_diploma", "relatorio_ate"])
-    out = allrows.groupby("ano_letivo_diploma").tail(1).copy()
-    disagree = (
-        allrows.groupby("ano_letivo_diploma")[value_cols].nunique().gt(1).any(axis=1)
-    )
-    out["relatorios_discordam"] = out["ano_letivo_diploma"].map(disagree)
-    return out.reset_index(drop=True)
+    all_rows = pd.concat(frames, ignore_index=True).dropna(subset=["ano_letivo_diploma"])
+    all_rows = all_rows.sort_values(["ano_letivo_diploma", "relatorio_ate"])
+    newest_per_year = all_rows.groupby("ano_letivo_diploma").tail(1).copy()
+    # reports disagree on a year when any value column has more than one distinct value
+    disagree = all_rows.groupby("ano_letivo_diploma")[value_cols].nunique().gt(1).any(axis=1)
+    newest_per_year["relatorios_discordam"] = newest_per_year["ano_letivo_diploma"].map(disagree)
+    return newest_per_year.reset_index(drop=True)

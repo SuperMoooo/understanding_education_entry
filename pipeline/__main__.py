@@ -14,16 +14,20 @@ from . import build, clean, config, fetch
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(prog="pipeline")
-    ap.add_argument("step", nargs="?", default="all", choices=["all", "fetch", "build", "clean"])
-    ap.add_argument("--force", action="store_true", help="re-download files already on disk")
-    ap.add_argument("--only", nargs="+", help="source ids from sources.csv")
-    a = ap.parse_args()
-    if a.step in ("all", "fetch"):
-        fetch.fetch_all(force=a.force, only=a.only)
-    if a.step in ("all", "build"):
+    """Run the pipeline step named on the command line (all three by default)."""
+    parser = argparse.ArgumentParser(prog="pipeline")
+    parser.add_argument("step", nargs="?", default="all", choices=["all", "fetch", "build", "clean"])
+    parser.add_argument("--force", action="store_true", help="re-download files already on disk")
+    parser.add_argument("--only", nargs="+", help="source ids from sources.csv")
+    arguments = parser.parse_args()
+
+    # Each step reads what the previous one wrote: build finds the downloaded files through
+    # data/manifest.csv, and clean reads the workbook that build wrote to data/interim/.
+    if arguments.step in ("all", "fetch"):
+        fetch.fetch_all(force=arguments.force, only=arguments.only)
+    if arguments.step in ("all", "build"):
         build.write(build.build())
-    if a.step in ("all", "clean"):
+    if arguments.step in ("all", "clean"):
         build.write(clean.clean(build.read()), config.OUTPUT_XLSX)
 
 
