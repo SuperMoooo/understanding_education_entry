@@ -1,4 +1,4 @@
-CodigoUnidadeOrganica,CodigoCurso,Grau,ano,edicao_fonte,Estabelecimento,CodigoEstabelecimento,UnidadeOrganica,Natureza,TipoEnsino,NomeCurso,PercentilMedio,NotaIngressoMedia,NumeroMatriculadosCNA,amostra_pequena
+CodigoUnidadeOrganica,CodigoCurso,Grau,year,source_edition,Estabelecimento,CodigoEstabelecimento,UnidadeOrganica,Natureza,TipoEnsino,NomeCurso,PercentilMedio,NotaIngressoMedia,NumeroMatriculadosCNA,small_sample
 3241,9056,Licenciatura,2015,2021,Instituto Politécnico de Tomar,3240,Escola Superior de Gestão de Tomar,Público,Politécnico,Contabilidade,30.7,13.2,4.0,True
 3241,9056,Licenciatura,2016,2022,Instituto Politécnico de Tomar,3240,Escola Superior de Gestão de Tomar,Público,Politécnico,Contabilidade,30.099999999999998,12.8,5.0,True
 3241,9056,Licenciatura,2017,2023,Instituto Politécnico de Tomar,3240,Escola Superior de Gestão de Tomar,Público,Politécnico,Contabilidade,8.200000000000001,12.0,7.0,False

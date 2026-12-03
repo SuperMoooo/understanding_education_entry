@@ -1,1 +1,1 @@
-"""Contas da análise, partilhadas pelo notebook e pelo dashboard (ver dados.py)."""
+"""Analysis shared by the notebooks and the dashboard: one module per question (see data.py)."""

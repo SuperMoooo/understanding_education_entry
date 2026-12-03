@@ -1,7 +1,7 @@
 [project]
 name = "understanding_education_entry"
 version = "0.1.0"
-description = "Percurso dos alunos de CTeSP no Politécnico de Tomar: recolha, análise e apresentação de dados públicos"
+description = "The path of CTeSP students at the Polytechnic of Tomar: collecting, analysing and presenting public data"
 readme = "README.md"
 authors = [
     { name = "SuperMoooo", email = "andremontoito@gmail.com" }
@@ -19,8 +19,12 @@ dependencies = [
     "truststore>=0.10.5",
 ]
 
-# Instala `pipeline` e `analysis` no .venv (em modo editável, com `uv sync`), para que o
-# notebook (src/notebooks/) e o dashboard (src/dashboard/) os importem a partir de qualquer pasta.
+# `uv run pipeline [stage]` runs src/pipeline/pipeline.py.
+[project.scripts]
+pipeline = "pipeline.pipeline:main"
+
+# Installs `pipeline` and `analysis` into .venv (editable, with `uv sync`), so the notebooks
+# (src/notebooks/) and the dashboard (src/dashboard/) can import them from any folder.
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"

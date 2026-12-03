@@ -1,4 +1,4 @@
-edicao,Estabelecimento,CodigoEstabelecimento,UnidadeOrganica,CodigoUnidadeOrganica,Natureza,TipoEnsino,NomeCurso,CodigoCurso,Grau,NumeroInscritos,NumeroPortugueses,NumeroEstrangeiros,AnoLetivo
+edition,Estabelecimento,CodigoEstabelecimento,UnidadeOrganica,CodigoUnidadeOrganica,Natureza,TipoEnsino,NomeCurso,CodigoCurso,Grau,NumeroInscritos,NumeroPortugueses,NumeroEstrangeiros,AnoLetivo
 2015,Instituto Politécnico de Tomar,3240,Escola Superior de Gestão de Tomar,3241,Publico,Politecnico,Gestão de Empresas,9152,Licenciatura,164.0,153.0,11.0,2013/14
 2015,Instituto Politécnico de Tomar,3240,Escola Superior de Gestão de Tomar,3241,Publico,Politecnico,Gestão de Recursos Humanos e Comportamento Organizacional,9640,Licenciatura,100.0,94.0,6.0,2013/14
 2015,Instituto Politécnico de Tomar,3240,Escola Superior de Gestão de Tomar,3241,Publico,Politecnico,Gestão Turística e Cultural,9641,Licenciatura,75.0,70.0,5.0,2013/14

@@ -1,103 +1,130 @@
-# CTeSP no Politécnico de Tomar (IPT / UPTomar)
+# CTeSP at the Polytechnic of Tomar (IPT / UPTomar)
 
-Recolha reprodutível de dados públicos sobre os CTeSP do IPT (abandono, prosseguimento
-para licenciatura, conclusão) e comparação com as licenciaturas.
+Reproducible collection of public data on the IPT's CTeSP courses (short-cycle higher
+technical professional courses): dropout, progression to a licenciatura (bachelor's degree)
+and completion, compared with the licenciaturas and with the other public polytechnics.
 
-## Estrutura
+## Structure
 
 ```text
 src/
-  pipeline/     1. recolha e limpeza: fontes -> data/processed/
-  analysis/     2. as contas, um módulo por pergunta (P1 perfil ... P6 notas)
-  notebooks/    3. analise_exploratoria.ipynb: a exploração e os testes aos dados
-  dashboard/    4. a apresentação (Streamlit): só mostra o que analysis/ calcula
-data/           raw/ (fora do git) -> interim/ -> processed/
-docs/           relatório (agvd_proj1.pdf) e perguntas de investigação
-sources.csv     lista de fontes a descarregar (editada à mão)
+  pipeline/          1. collection and cleaning: sources -> data/processed/
+    pipeline.py         runs the three stages (uv run pipeline)
+    ingestion/          stage 1: download the sources in sources.csv -> data/raw/
+    extraction/         stage 2: read InfoCursos and DGEEC, keep the IPT's rows -> data/interim/
+    cleaning/           stage 3: logged cleaning rules -> data/processed/
+    config.py           institution, comparison group, paths
+    harmonisation.py    labels and columns renamed between InfoCursos editions
+    workbook.py         writes/reads the Excel workbook + one CSV per sheet
+  analysis/          2. the calculations, one module per question (Q1 student_profile ... Q6 grades)
+  notebooks/         3. the exploration and the data tests, one notebook per question
+  dashboard/         4. the presentation (Streamlit): only shows what analysis/ computes
+data/                raw/ (not in git) -> interim/ -> processed/
+docs/                report (agvd_proj1.pdf) and research questions
+sources.csv          list of sources to download (edited by hand)
 ```
 
-O notebook e o dashboard usam as mesmas funções de `analysis/`, por isso os números
-nunca divergem. O notebook é onde se testa (os dados fazem sentido? a conclusão aguenta
-outra edição? e sem amostras pequenas?); o dashboard só apresenta as conclusões.
+| Question | `analysis/` module | Notebook |
+| --- | --- | --- |
+| Q1 Who enrols? | `student_profile.py` | `01_who_enrols.ipynb` |
+| Q2 Demand | `demand.py` | `02_demand.ipynb` |
+| Q3 Dropout | `dropout.py`, `cohort.py` | `03_dropout.ipynb` |
+| Q4 CTeSP vs licenciatura | `completion.py`, `cohort.py` | `04_ctesp_vs_licenciatura.ipynb` |
+| Q5 Progression | `progression.py` | `05_progression.ipynb` |
+| Q6 Final grades | `grades.py` | `06_final_grades.ipynb` |
 
-## Como correr
+The notebooks and the dashboard use the same `analysis/` functions, so their numbers never
+diverge. The notebooks are where the data is tested (does it make sense? does the conclusion
+hold in another edition? and without small samples?) and where every number quoted in the
+report is checked; the dashboard only presents the conclusions. `notebooks/notebook_charts.py`
+and `notebooks/report_numbers.py` hold the chart style and the report check the six notebooks share.
+
+## How to run
 
 ```bash
-uv sync                                   # instala tudo, incluindo pipeline/ e analysis/
-uv run python -m pipeline                 # 1. fetch + build + clean -> data/processed/
-uv run jupyter nbconvert --to notebook --execute --inplace src/notebooks/analise_exploratoria.ipynb
-                                          # 3. volta a correr a exploração (ou abrir no VS Code)
-uv run streamlit run src/dashboard/app.py # 4. a apresentação
+uv sync                                   # installs everything, including pipeline/ and analysis/
+uv run pipeline                           # 1. ingest + extract + clean -> data/processed/
+uv run jupyter nbconvert --to notebook --execute --inplace src/notebooks/*.ipynb
+                                          # 3. reruns the six notebooks (or open them in VS Code)
+uv run streamlit run src/dashboard/app.py # 4. the presentation
 ```
 
-Passos do pipeline em separado:
+Pipeline stages one at a time:
 
 ```bash
-uv run python -m pipeline fetch      # 1. descarrega o que falta     -> data/raw/
-uv run python -m pipeline build      # 2. extrai as linhas do IPT    -> data/interim/
-uv run python -m pipeline clean      # 3. limpa para análise         -> data/processed/
-uv run python -m pipeline fetch --force   # volta a descarregar tudo
+uv run pipeline ingest           # 1. downloads what is missing   -> data/raw/
+uv run pipeline extract          # 2. extracts the IPT's rows     -> data/interim/
+uv run pipeline clean            # 3. cleans for analysis         -> data/processed/
+uv run pipeline ingest --force   # downloads everything again
 ```
 
-Se o `uv` der erro de certificado (`invalid peer certificate`) numa rede com proxy,
-acrescentar `--system-certs` (ex.: `uv sync --system-certs`) para usar os certificados do
-Windows; o `fetch` do pipeline já o faz sozinho (`truststore`).
+`uv run python -m pipeline ...` does the same as `uv run pipeline ...`.
 
-## `sources.csv` (editado à mão)
+If `uv` fails with a certificate error (`invalid peer certificate`) on a network with a
+proxy, add `--system-certs` (e.g. `uv sync --system-certs`) to use the Windows certificates;
+the ingestion stage already does it by itself (`truststore`).
 
-| coluna | significado |
+## `sources.csv` (edited by hand)
+
+| column | meaning |
 | --- | --- |
-| `id` | nome único; ficheiros vão para `data/raw/<id>/` |
-| `enabled` | `1` descarrega, `0` ignora |
-| `kind` | `file` = descarrega o `url` tal como está · `index` = abre a página `url` e descarrega os links que batem com `link_pattern` |
-| `parser` | extrator a usar: `infocursos`, `dgeec_ctesp`, `dgeec_licenciatura` ou `none` (só guardar) |
-| `url` | link base |
-| `link_pattern` | (só `index`) regex dos links; o grupo 1 serve para ordenar |
-| `select` | (só `index`) `all` ou `latest` |
-| `description` | texto livre |
+| `id` | unique name; files go to `data/raw/<id>/` |
+| `enabled` | `1` downloads, `0` skips |
+| `kind` | `file` = downloads `url` as it is · `index` = opens the page `url` and downloads the links matching `link_pattern` |
+| `parser` | extractor to use: `infocursos`, `dgeec_ctesp`, `dgeec_licenciatura` or `none` (only keep) |
+| `url` | base link |
+| `link_pattern` | (`index` only) regex for the links; group 1 is used to sort |
+| `select` | (`index` only) `all` or `latest` |
+| `description` | free text |
 
-**Reutilizar noutro ano:** a InfoCursos é `kind=index`, por isso a edição nova
-(`Infocursos_2027.xlsx`, …) é apanhada sozinha. Quando a DGEEC publicar um relatório
-novo de prosseguimento por IES, acrescenta uma linha `file` com o link `api/ficheiros/...`
-e o `parser` respetivo. A instituição e o grupo de comparação estão em `pipeline/config.py`.
+**Reusing it in another year:** InfoCursos is `kind=index`, so the new edition
+(`Infocursos_2027.xlsx`, …) is picked up by itself. When DGEEC publishes a new report on
+progression by institution, add a `file` row with the `api/ficheiros/...` link and the matching
+`parser`. The institution and the comparison group are in `pipeline/config.py`.
 
-## Saídas
+## Outputs
 
-- `data/manifest.csv`: proveniência de cada ficheiro (URL, data, sha256, bytes). Gerado.
-- `data/raw/`: ficheiros originais (fora do git; recriados pelo `fetch`).
-- `data/interim/ipt_extraido.xlsx` (+ CSVs): linhas do IPT tal como vêm da fonte.
-  - `ic_<folha>`: todas as edições da InfoCursos (coluna `edicao`)
-  - `ic_cmp_<folha>`: edição mais recente, média ponderada por politécnico público × grau
-  - `ic_Percurso Coorte`: a mesma coorte de entrada seguida até ao diploma, curso a curso, em
-    todos os politécnicos públicos (coluna `eh_instituicao`). Junta `Situacao Apos 1 Ano` (duas
-    coortes por edição) com `Taxa de Conclusao` (uma coorte por edição, juntam-se duas) e
-    separa quem sai no 1.º ano de quem sai depois (`pipeline/percurso.py`)
-  - `dg_ctesp_ipt` / `dg_ctesp_nacional`: situação dos diplomados CTeSP no ano seguinte
-  - `dg_lic_ipt` / `dg_lic_nacional`: o mesmo para licenciados (comparação)
-  - `dg_*_todas`: todas as linhas de todos os relatórios, para auditar sobreposições
-  - `fontes`: cópia do manifest
-- `data/processed/ipt_limpo.xlsx` (+ CSVs): **usar este para a análise.** Mesmas folhas,
-  limpas pelas regras de `pipeline/clean.py`, mais `limpeza_log` (regra, folha, n.º afetados):
-  1. só CTeSP e Licenciatura (mestrados fora)
-  2. rótulos uniformizados (`Licenciatura 1.º ciclo` → `Licenciatura`, `Publico` → `Público`, …)
-  3. colunas renomeadas entre edições (ex.: `PercentagemAindaInscritosCurso` →
-     `PercentagemInscritosMesmoEstabelecimentoCurso`, até à edição 2021)
-  4. folhas renomeadas juntas (`Idades` → `Inscritos por Idade`)
-  5. folhas com o ano no nome da coluna (`Numero Inscritos`, `Percentil Entrada`) passam a
-     formato longo, uma linha por curso × ano, fica a edição mais recente
-  6. percentis 0–1 → 0–100; valores fora do intervalo válido → vazio
-  7. linhas sem nenhum indicador (suprimidas na fonte) e anos com 0 inscritos removidos
-  8. colunas vazias e linhas duplicadas removidas
-  9. amostras pequenas (`n ≤ MAX_N_PEQUENA` = 5, em `config.py`) **sinalizadas** em `amostra_pequena`, não removidas
+Column and sheet names published by InfoCursos (`NumeroInscritos`, `Situacao Apos 1 Ano`, …)
+are kept as the source writes them, so they can be looked up in its technical note. Every
+column and sheet the pipeline creates has an English name (`edition`, `small_sample`, …).
 
-## Notas de método
+- `data/manifest.csv`: provenance of every file (URL, date, sha256, bytes). Generated.
+- `data/raw/`: original files (not in git; recreated by the ingestion stage).
+- `data/interim/ipt_extracted.xlsx` (+ CSVs): the IPT's rows as they come from the source.
+  - `ic_<sheet>`: every InfoCursos edition (column `edition`)
+  - `ic_cmp_<sheet>`: latest edition, weighted mean per public polytechnic × degree
+  - `ic_Cohort Path`: the same entry cohort followed to the diploma, course by course, in
+    every public polytechnic (column `is_institution`). Joins `Situacao Apos 1 Ano` (two
+    cohorts per edition) with `Taxa de Conclusao` (one cohort per edition, two are joined)
+    and separates those who leave in year 1 from those who leave later
+    (`pipeline/extraction/cohort_path.py`)
+  - `dg_ctesp_ipt` / `dg_ctesp_national`: situation of CTeSP graduates the following year
+  - `dg_lic_ipt` / `dg_lic_national`: the same for licenciatura graduates (comparison)
+  - `dg_*_all_reports`: every row of every report, to audit overlaps
+  - `manifest`: copy of the manifest
+- `data/processed/ipt_clean.xlsx` (+ CSVs): **use this one for the analysis.** Same sheets,
+  cleaned by the rules of `pipeline/cleaning/clean.py`, plus `cleaning_log` (rule, sheet,
+  number affected):
+  1. only CTeSP and Licenciatura (master's degrees out)
+  2. labels harmonised (`Licenciatura 1.º ciclo` → `Licenciatura`, `Publico` → `Público`, …)
+  3. columns renamed between editions (e.g. `PercentagemAindaInscritosCurso` →
+     `PercentagemInscritosMesmoEstabelecimentoCurso`, up to the 2021 edition)
+  4. renamed sheets merged (`Idades` → `Inscritos por Idade`)
+  5. sheets with the year in the column name (`Numero Inscritos`, `Percentil Entrada`) turned
+     into long format, one row per course × year, keeping the newest edition
+  6. percentiles 0–1 → 0–100; values outside the valid range → empty
+  7. rows without any indicator (suppressed at the source) and years with 0 students removed
+  8. empty columns and duplicate rows removed
+  9. small samples (`n ≤ SMALL_SAMPLE_MAX_N` = 5, in `config.py`) **flagged** in `small_sample`, not removed
 
-- Nos PDFs da DGEEC o ano é atribuído pela ordem das linhas (igual à da Tabela 1). Se o
-  número de linhas não bater certo, a coluna `verificar` fica preenchida.
-- "Não encontrado no ensino superior" não é o mesmo que abandono (pode ser estrangeiro,
-  emprego, regresso mais tarde).
-- Abandono (1 ano após entrar) e prosseguimento (1 ano após concluir) são medidas diferentes.
-- Saída no 2.º ano ou depois = continuava no curso 1 ano após entrar − concluiu até 3 anos após
-  o tempo esperado (mínimo 0). Só se ligam cursos com a conclusão publicada para todas as
-  coortes, por isso o n.º de alunos das duas folhas coincide.
-- Na InfoCursos, `Desemprego Registado` e `Formas Ingresso` só têm licenciaturas.
+## Method notes
+
+- In the DGEEC PDFs the year is assigned by the order of the rows (the same as in Table 1). If
+  the number of rows does not match, the `check` column is filled in.
+- "Not found in higher education" is not the same as dropout (it can be study abroad, a job,
+  a later return).
+- Dropout (1 year after entering) and progression (1 year after completing) are different measures.
+- Leaving in year 2 or later = still in the course 1 year after entering − completed up to 3
+  years after the expected time (minimum 0). Only courses with completion published for every
+  cohort are linked, so the number of students in both sheets matches.
+- In InfoCursos, `Desemprego Registado` and `Formas Ingresso` only cover licenciaturas.

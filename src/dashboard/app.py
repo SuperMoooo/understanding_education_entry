@@ -1,1024 +1,932 @@
-"""Apresentação: o percurso dos alunos de CTeSP no Politécnico de Tomar (IPT / UPTomar).
+"""Presentation: the path of CTeSP students at the Polytechnic of Tomar (IPT / UPTomar).
 
-Correr na raiz do projeto:
-    uv run python -m pipeline              # gera data/processed/ (só se ainda não existir)
+Run from the project root:
+    uv run pipeline                           # builds data/processed/ (only if it is missing)
     uv run streamlit run src/dashboard/app.py
 
-Este ficheiro só apresenta. As contas estão em `analysis/` (as mesmas do notebook
-src/notebooks/analise_exploratoria.ipynb, onde está a exploração e os testes) e os gráficos em
-graficos.py. Um separador por pergunta, pela ordem do percurso do aluno: quem entra ->
-quantos entram -> quantos abandonam -> quantos concluem -> quantos prosseguem -> com que
-nota saem. Cada separador abre com a resposta; os números são calculados, não escritos à mão.
+This file only presents. The calculations live in `analysis/` (the same ones the notebooks in
+src/notebooks/ use, where the exploration and the tests are) and the charts in charts.py.
+One tab per question, in the order of the student's path: who enrols -> how many enrol ->
+how many drop out -> how many complete -> how many go on -> with what grade they leave.
+Each tab opens with the answer; the numbers are computed, not written by hand.
 """
 
-import graficos  # same folder: streamlit puts the script's folder on sys.path
+import charts  # same folder: streamlit puts the script's folder on sys.path
 import pandas as pd
 import streamlit as st
 
 from analysis import (
-    abandono,
-    conclusao,
-    coorte,
-    dados,
-    notas,
-    perfil,
-    procura,
-    prosseguimento,
+    cohort,
+    completion,
+    data,
+    demand,
+    dropout,
+    grades,
+    progression,
+    student_profile,
 )
-from analysis.dados import IPT, MAX_N_PEQUENA, POLITECNICOS
+from analysis.data import IPT, POLYTECHNICS, SMALL_SAMPLE_MAX_N
 
-# Limiar do relatório (secção 7) para a lista de cursos a rever primeiro.
-LIMIAR_ABANDONO_ALTO = 48
-# Abaixo disto, um curso tem poucos alunos para um valor fiável (um aluno = 3+ pp).
-POUCOS_ALUNOS = 30
+# The report's threshold (section 7) for the list of courses to review first.
+HIGH_DROPOUT_THRESHOLD = 48
+# Below this, a course has too few students for a reliable value (one student = 3+ pp).
+FEW_STUDENTS = 30
 
-# Como cada indicador do perfil se diz numa frase ("o CTeSP tem mais estrangeiros").
-QUEM = {
-    "pct_mulheres": "mulheres",
-    "pct_estrangeiros": "estrangeiros",
-    "pct_25_mais": "alunos com 25 ou mais anos",
+# How each profile indicator reads in a sentence ("CTeSP has more foreign students").
+WHO = {
+    "pct_women": "women",
+    "pct_foreign": "foreign students",
+    "pct_25_plus": "students aged 25 or over",
 }
 
-# st.cache_data guarda cada CSV lido: o Streamlit volta a correr o script a cada clique.
-carregar = st.cache_data(dados.carregar)
+# st.cache_data keeps every CSV read: Streamlit reruns the script on every click.
+load = st.cache_data(data.load)
 
 
-# --------------------------------------------------------------------------- texto
-def pct(valor: float, casas: int = 1) -> str:
-    """Uma percentagem para mostrar: 36.9 %."""
-    return f"{valor:.{casas}f} %"
+# --------------------------------------------------------------------------- text
+def pct(number: float, decimals: int = 1) -> str:
+    """A percentage to display: 36.9%."""
+    return f"{number:.{decimals}f}%"
 
 
-def mais_ou_menos(diferenca: float) -> str:
-    """ "mais" se a diferença é positiva, "menos" se não."""
-    return "mais" if diferenca > 0 else "menos"
+def more_or_fewer(difference: float) -> str:
+    """"more" if the difference is positive, "fewer" otherwise."""
+    return "more" if difference > 0 else "fewer"
 
 
-def enumerar(itens: list[str]) -> str:
-    """["a", "b", "c"] -> "a, b e c"."""
-    return itens[0] if len(itens) == 1 else ", ".join(itens[:-1]) + " e " + itens[-1]
+def join_words(items: list[str]) -> str:
+    """["a", "b", "c"] -> "a, b and c"."""
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
 
 
-def legenda_ranking(ordenadas: pd.DataFrame, quando: str) -> None:
-    """Escreve por baixo de um ranking a posição do IPT (1 = valor mais alto)."""
-    posicao = dados.posicao_do_ipt(ordenadas)
-    if posicao is not None:
+def ordinal(number: int) -> str:
+    """1 -> "1st", 2 -> "2nd", 3 -> "3rd", 4 -> "4th", 11 -> "11th", 22 -> "22nd"."""
+    # 11, 12 and 13 take "th" although they end in 1, 2 and 3.
+    if 11 <= number % 100 <= 13:
+        return f"{number}th"
+    return f"{number}{ {1: 'st', 2: 'nd', 3: 'rd'}.get(number % 10, 'th') }"
+
+
+def ranking_caption(ranked: pd.DataFrame, when: str) -> None:
+    """Write the IPT's position (1 = highest value) below a ranking."""
+    position = data.ipt_position(ranked)
+    if position is not None:
         st.caption(
-            f"Tomar: {posicao}.º valor mais alto em {len(ordenadas)} politécnicos públicos ({quando})."
+            f"Tomar: {ordinal(position)} highest value among {len(ranked)} public polytechnics ({when})."
         )
 
 
-def mostrar_ranking(
-    comparacao: pd.DataFrame,
-    grau: str,
-    coluna: str,
-    titulo: str,
-    quando: str,
-    formato: str = ".1f",
-    pontos: bool = False,
+def show_ranking(
+    comparison: pd.DataFrame,
+    degree: str,
+    column: str,
+    title: str,
+    when: str,
+    number_format: str = ".1f",
+    points: bool = False,
+    students_column: str | None = None,
 ) -> None:
-    """Ranking dos politécnicos públicos num grau, com a posição do IPT por baixo."""
-    ordenadas = dados.ordenar_instituicoes(comparacao, grau, coluna)
-    if ordenadas.empty:
-        st.info("Sem dados de comparação.")
+    """Ranking of the public polytechnics in one degree, with the IPT's position below."""
+    ranked = data.rank_institutions(comparison, degree, column, students_column)
+    if ranked.empty:
+        st.info("No comparison data.")
         return
-    st.altair_chart(
-        graficos.ranking(ordenadas, coluna, titulo, formato, pontos), width="stretch"
-    )
-    legenda_ranking(ordenadas, quando)
+    st.altair_chart(charts.ranking(ranked, column, title, number_format, points), width="stretch")
+    ranking_caption(ranked, when)
 
 
-# --------------------------------------------------------------------------- 1. perfil
-def mostrar_quem_entra(perfil_cursos: pd.DataFrame) -> None:
-    """P1: perfil dos inscritos (sexo, nacionalidade, idade), CTeSP vs licenciatura."""
-    if perfil_cursos.empty:
-        st.info("Sem dados de perfil.")
+# --------------------------------------------------------------------------- 1. profile
+def show_who_enrols(course_profiles: pd.DataFrame) -> None:
+    """Q1: profile of enrolled students (sex, nationality, age), CTeSP vs licenciatura."""
+    if course_profiles.empty:
+        st.info("No profile data.")
         return
-    por_ano = perfil.indicadores(perfil_cursos, ["AnoLetivo", "Grau"])
-    ano = perfil.ano_mais_recente_ctesp(por_ano)
-    do_ano = por_ano[por_ano["AnoLetivo"] == ano].set_index("Grau")
-    ctesp, licenciatura = do_ano.loc["CTeSP"], do_ano.loc["Licenciatura"]
+    by_year = student_profile.indicators(course_profiles, ["AnoLetivo", "Grau"])
+    year = student_profile.latest_ctesp_year(by_year)
+    of_year = by_year[by_year["AnoLetivo"] == year].set_index("Grau")
+    ctesp, licenciatura = of_year.loc["CTeSP"], of_year.loc["Licenciatura"]
 
-    diferencas = [
-        f"{mais_ou_menos(ctesp[indicador] - licenciatura[indicador])} {QUEM[indicador]}"
-        for indicador in perfil.INDICADORES
+    differences = [
+        f"{more_or_fewer(ctesp[indicator] - licenciatura[indicator])} {WHO[indicator]}"
+        for indicator in student_profile.INDICATORS
     ]
-    st.subheader(f"Face à licenciatura, o CTeSP tem {enumerar(diferencas)}")
+    st.subheader(f"Compared with the licenciatura, CTeSP has {join_words(differences)}")
     st.caption(
-        f"Todos os inscritos no IPT em {ano} (todos os anos do curso): "
-        f"{ctesp['NumeroInscritos']:.0f} em CTeSP e {licenciatura['NumeroInscritos']:.0f} em "
-        "licenciatura. Só há dados do IPT: o pipeline não extrai estas folhas para as outras escolas."
+        f"Every student enrolled at the IPT in {year} (all years of the course): "
+        f"{ctesp['NumeroInscritos']:.0f} in CTeSP and {licenciatura['NumeroInscritos']:.0f} in "
+        "licenciatura. Only IPT data: the pipeline does not extract these sheets for other schools."
     )
-    for coluna, (indicador, rotulo) in zip(
-        st.columns(3), perfil.INDICADORES.items(), strict=True
-    ):
-        coluna.metric(
-            f"{rotulo} · CTeSP ({ano})",
-            pct(ctesp[indicador]),
-            delta=f"{ctesp[indicador] - licenciatura[indicador]:+.1f} pp vs licenciatura",
+    for column, (indicator, label) in zip(st.columns(3), student_profile.INDICATORS.items(), strict=True):
+        column.metric(
+            f"{label} · CTeSP ({year})",
+            pct(ctesp[indicator]),
+            delta=f"{ctesp[indicator] - licenciatura[indicator]:+.1f} pp vs licenciatura",
             delta_color="off",
         )
 
-    st.markdown(f"#### Idade dos inscritos ({ano})")
+    st.markdown(f"#### Age of enrolled students ({year})")
     st.altair_chart(
-        graficos.barras_agrupadas(
-            perfil.distribuicao_idades(por_ano, ano),
-            x="idade",
-            ordem_x=list(perfil.IDADES.values()),
-            cor="Grau",
-            escala=graficos.CORES_GRAU,
-            titulo_x="Idade",
-            titulo_y="% dos inscritos",
+        charts.grouped_bars(
+            student_profile.age_distribution(by_year, year),
+            x="age",
+            x_order=list(student_profile.AGE_BANDS.values()),
+            colour="Grau",
+            scale=charts.DEGREE_COLOURS,
+            x_title="Age",
+            y_title="% of enrolled students",
         ),
         width="stretch",
     )
     st.caption(
-        "Os escalões 25–27, 28–30, 31–39 e 40+ juntam vários anos de idade: compare as barras "
-        "entre graus, não a altura entre escalões."
+        "The 25–27, 28–30, 31–39 and 40+ bands group several ages: compare the bars between "
+        "degrees, not the height between bands."
     )
 
-    st.markdown("#### Evolução")
-    for coluna, (indicador, rotulo) in zip(
-        st.columns(3), perfil.INDICADORES.items(), strict=True
-    ):
-        coluna.altair_chart(
-            graficos.linhas(
-                por_ano,
+    st.markdown("#### Trend")
+    for column, (indicator, label) in zip(st.columns(3), student_profile.INDICATORS.items(), strict=True):
+        column.altair_chart(
+            charts.lines(
+                by_year,
                 "AnoLetivo",
-                indicador,
+                indicator,
                 "Grau",
-                rotulo,
-                escala=graficos.CORES_GRAU,
-                dica_extra=("NumeroInscritos",),
+                label,
+                scale=charts.DEGREE_COLOURS,
+                extra_tooltip=("NumeroInscritos",),
             ).properties(height=240),
             width="stretch",
         )
-    estrangeiros = perfil.primeiro_ano_e_maximo(por_ano, "pct_estrangeiros")
-    mais_velhos = perfil.primeiro_ano_e_maximo(por_ano, "pct_25_mais")
+    foreign = student_profile.first_year_and_peak(by_year, "pct_foreign")
+    older = student_profile.first_year_and_peak(by_year, "pct_25_plus")
     st.markdown(
-        "A mudança no tempo é maior do que a diferença entre graus: no CTeSP, os estrangeiros "
-        f"passaram de {pct(estrangeiros['valor_inicial'])} ({estrangeiros['ano_inicial']}) para "
-        f"{pct(estrangeiros['valor_maximo'])} ({estrangeiros['ano_maximo']}), e os alunos com 25 ou "
-        f"mais anos de {pct(mais_velhos['valor_inicial'])} para {pct(mais_velhos['valor_maximo'])} "
-        f"({mais_velhos['ano_maximo']})."
+        "The change over time is larger than the difference between degrees: in CTeSP, foreign "
+        f"students went from {pct(foreign['first_value'])} ({foreign['first_year']}) to "
+        f"{pct(foreign['peak_value'])} ({foreign['peak_year']}), and students aged 25 or over "
+        f"from {pct(older['first_value'])} to {pct(older['peak_value'])} ({older['peak_year']})."
     )
 
 
-# --------------------------------------------------------------------------- 2. procura
-def mostrar_procura(inscritos: pd.DataFrame) -> None:
-    """P2: o n.º de inscritos em CTeSP ao longo do tempo, por escola e por curso."""
-    if inscritos.empty:
-        st.info("Sem dados de inscritos.")
+# --------------------------------------------------------------------------- 2. demand
+def show_demand(enrolled: pd.DataFrame) -> None:
+    """Q2: the number of CTeSP students over time, per school and per course."""
+    if enrolled.empty:
+        st.info("No enrolment data.")
         return
-    ctesp = procura.inscritos_ctesp(inscritos)
-    resumo = procura.resumir(procura.totais_por_ano(ctesp))
+    ctesp = demand.ctesp_enrolment(enrolled)
+    summary = demand.summarise(demand.totals_by_year(ctesp))
 
-    if resumo.ano_pico == resumo.ano_atual:
+    if summary.peak_year == summary.current_year:
         st.subheader(
-            f"Os inscritos em CTeSP cresceram {resumo.variacao_desde_base:.0f} % desde "
-            f"{resumo.ano_base} e estão no máximo"
+            f"CTeSP enrolment grew {summary.change_since_base:.0f}% since {summary.base_year} "
+            "and is at its peak"
         )
     else:
         st.subheader(
-            f"Os inscritos em CTeSP cresceram {resumo.variacao_desde_base:.0f} % desde "
-            f"{resumo.ano_base}, mas caíram {abs(resumo.variacao_desde_pico):.0f} % desde o pico "
-            f"de {resumo.ano_pico}"
+            f"CTeSP enrolment grew {summary.change_since_base:.0f}% since {summary.base_year}, "
+            f"but fell {abs(summary.change_since_peak):.0f}% from the {summary.peak_year} peak"
         )
     st.caption(
-        "N.º de inscritos (todos os anos do curso) por ano letivo, InfoCursos. Mede a procura "
-        f"efetiva, não as vagas, que nenhuma fonte pública publica. Base = {resumo.ano_base}, o "
-        f"1.º ano com pelo menos {procura.MIN_CURSOS_ANO_COMPLETO} cursos."
+        "Number of enrolled students (all years of the course) per academic year, InfoCursos. "
+        "It measures actual demand, not places offered, which no public source publishes. "
+        f"Base = {summary.base_year}, the 1st year with at least {demand.MIN_COURSES_FULL_YEAR} courses."
     )
-    coluna_1, coluna_2, coluna_3 = st.columns(3)
-    coluna_1.metric(
-        f"Inscritos CTeSP ({resumo.ano_atual})",
-        f"{resumo.inscritos_atual}",
-        delta=f"{resumo.variacao_desde_base:+.0f} % desde {resumo.ano_base}",
+    column_1, column_2, column_3 = st.columns(3)
+    column_1.metric(
+        f"CTeSP students ({summary.current_year})",
+        f"{summary.current_enrolled}",
+        delta=f"{summary.change_since_base:+.0f}% since {summary.base_year}",
     )
-    coluna_2.metric(f"Máximo ({resumo.ano_pico})", f"{resumo.inscritos_pico}")
-    coluna_3.metric(
-        f"Cursos ativos ({resumo.ano_atual})",
-        f"{resumo.cursos_atual}",
-        delta=f"{resumo.cursos_atual - resumo.cursos_base:+d} desde {resumo.ano_base}",
+    column_2.metric(f"Peak ({summary.peak_year})", f"{summary.peak_enrolled}")
+    column_3.metric(
+        f"Active courses ({summary.current_year})",
+        f"{summary.current_courses}",
+        delta=f"{summary.current_courses - summary.base_courses:+d} since {summary.base_year}",
         delta_color="off",
     )
 
-    por_escola = procura.inscritos_por_escola(ctesp)
-    st.altair_chart(graficos.inscritos_por_escola(por_escola), width="stretch")
-    ultimo_ano = procura.variacao_no_ultimo_ano(por_escola)
+    by_school = demand.enrolment_by_school(ctesp)
+    st.altair_chart(charts.enrolment_by_school(by_school), width="stretch")
+    last_year = demand.change_in_last_year(by_school)
     st.caption(
-        f"De {ultimo_ano['ano_antes'].iat[0]} para {ultimo_ano['ano_depois'].iat[0]}: "
-        + "; ".join(
-            f"{linha.escola} {linha.antes:.0f} → {linha.depois:.0f}"
-            for linha in ultimo_ano.itertuples()
-        )
+        f"From {last_year['year_before'].iat[0]} to {last_year['year_after'].iat[0]}: "
+        + "; ".join(f"{row.school} {row.before:.0f} → {row.after:.0f}" for row in last_year.itertuples())
         + "."
     )
 
-    st.markdown("#### Que cursos crescem, diminuem, abriram ou fecharam?")
-    por_curso = procura.evolucao_por_curso(ctesp)
-    anos = sorted(ctesp["ano"].unique())
+    st.markdown("#### Which courses grow, shrink, opened or closed?")
+    by_course = demand.trend_by_course(ctesp)
+    years = sorted(ctesp["year"].unique())
     st.dataframe(
-        por_curso,
+        by_course,
         hide_index=True,
         width="stretch",
         column_config={
-            "evolução": st.column_config.LineChartColumn(
-                f"evolução {anos[0]}–{anos[-1]}", y_min=0
-            )
+            "trend": st.column_config.LineChartColumn(f"trend {years[0]}–{years[-1]}", y_min=0)
         },
     )
     st.caption(
-        f"“Novo” = surgiu nos últimos {procura.ANOS_CURSO_NOVO} anos. “Fechado” = sem inscritos no "
-        "ano mais recente. Um curso pode mudar de código ao ser reestruturado e aparecer como "
-        "fechado + novo."
+        f"“New” = opened in the last {demand.NEW_COURSE_YEARS} years. “Closed” = no students in "
+        "the latest year. A restructured course can change code and show up as closed + new."
     )
 
 
-# --------------------------------------------------------------------------- 3. abandono
-def mostrar_abandono(
-    situacao: pd.DataFrame,
-    comparacao: pd.DataFrame,
-    perfil_cursos: pd.DataFrame,
-    coortes: pd.DataFrame,
+# --------------------------------------------------------------------------- 3. dropout
+def show_dropout(
+    situation: pd.DataFrame,
+    comparison: pd.DataFrame,
+    course_profiles: pd.DataFrame,
+    cohorts: pd.DataFrame,
 ) -> None:
-    """P3: abandono no CTeSP, face aos outros politécnicos, por ano do curso, escola e curso."""
-    edicao = abandono.ultima_edicao(situacao)
-    situacao_agora = abandono.ipt_vs_politecnicos(situacao, comparacao)
-    abandono_ipt = dados.valor(situacao_agora, abandono.ABANDONO, "CTeSP", IPT)
-    abandono_politecnicos = dados.valor(
-        situacao_agora, abandono.ABANDONO, "CTeSP", POLITECNICOS
-    )
-    abandono_licenciatura = dados.valor(
-        situacao_agora, abandono.ABANDONO, "Licenciatura", IPT
-    )
+    """Q3: CTeSP dropout, against the other polytechnics, by year of the course, school and course."""
+    edition = dropout.latest_edition(situation)
+    situation_now = dropout.ipt_vs_polytechnics(situation, comparison)
+    dropout_ipt = data.value(situation_now, dropout.DROPOUT, "CTeSP", IPT)
+    dropout_polytechnics = data.value(situation_now, dropout.DROPOUT, "CTeSP", POLYTECHNICS)
+    dropout_licenciatura = data.value(situation_now, dropout.DROPOUT, "Licenciatura", IPT)
+    if dropout_ipt is None or dropout_polytechnics is None or dropout_licenciatura is None:
+        st.info("No dropout data for the latest edition.")
+        return
 
     st.subheader(
-        f"{pct(abandono_ipt)} dos novos alunos de CTeSP não estão no ensino superior um ano "
-        f"depois: {abandono_ipt - abandono_politecnicos:+.1f} pp face aos politécnicos públicos"
+        f"{pct(dropout_ipt)} of new CTeSP students are not in higher education one year later: "
+        f"{dropout_ipt - dropout_polytechnics:+.1f} pp against the public polytechnics"
     )
     st.caption(
-        "Alunos inscritos pela 1.ª vez no 1.º ano (2 coortes por edição), 1 ano depois. "
-        "“Não encontrado no ensino superior” é a melhor aproximação ao abandono, mas inclui "
-        "quem foi estudar para o estrangeiro ou interrompeu e voltou mais tarde."
+        "Students enrolled in year 1 for the first time (2 cohorts per edition), 1 year later. "
+        "“Not found in higher education” is the best proxy for dropout, but it includes "
+        "students who went to study abroad or stopped and came back later."
     )
-    coluna_1, coluna_2, coluna_3 = st.columns(3)
-    coluna_1.metric(
-        "Abandono CTeSP · IPT",
-        pct(abandono_ipt),
-        delta=f"{abandono_ipt - abandono_politecnicos:+.1f} pp vs politécnicos",
-        delta_color="inverse",  # mais abandono é pior: a seta fica vermelha
+    column_1, column_2, column_3 = st.columns(3)
+    column_1.metric(
+        "CTeSP dropout · IPT",
+        pct(dropout_ipt),
+        delta=f"{dropout_ipt - dropout_polytechnics:+.1f} pp vs polytechnics",
+        delta_color="inverse",  # more dropout is worse: the arrow turns red
     )
-    coluna_2.metric(
-        "Abandono CTeSP · politécnicos públicos", pct(abandono_politecnicos)
-    )
-    coluna_3.metric("Abandono Licenciatura · IPT", pct(abandono_licenciatura))
+    column_2.metric("CTeSP dropout · public polytechnics", pct(dropout_polytechnics))
+    column_3.metric("Licenciatura dropout · IPT", pct(dropout_licenciatura))
 
     st.altair_chart(
-        graficos.barras_empilhadas(situacao_agora, "grupo", abandono.SITUACAO),
-        width="stretch",
+        charts.stacked_bars(situation_now, "group_label", dropout.SITUATION), width="stretch"
     )
-    st.caption(
-        f"Edição InfoCursos {edicao}. Médias ponderadas pelo n.º de alunos de cada curso."
+    st.caption(f"InfoCursos edition {edition}. Means weighted by the number of students of each course.")
+
+    st.markdown("#### Comparison with the other public polytechnics (CTeSP)")
+    show_ranking(
+        comparison, "CTeSP", dropout.DROPOUT, "% not found in higher education",
+        when=f"edition {edition}",
     )
 
-    st.markdown("#### Comparação com os outros politécnicos públicos (CTeSP)")
-    mostrar_ranking(
-        comparacao,
-        "CTeSP",
-        abandono.ABANDONO,
-        "% não encontrados no ensino superior",
-        quando=f"edição {edicao}",
-    )
-
-    st.markdown("#### Evolução no IPT")
-    serie_ctesp = abandono.serie(situacao).query("Grau == 'CTeSP'")
+    st.markdown("#### Trend at the IPT")
+    ctesp_series = dropout.series(situation).query("Grau == 'CTeSP'")
     st.altair_chart(
-        graficos.linhas(
-            serie_ctesp,
-            "edicao",
-            abandono.ABANDONO,
+        charts.lines(
+            ctesp_series,
+            "edition",
+            dropout.DROPOUT,
             "Grau",
-            "% não encontrados",
-            escala=graficos.CORES_GRAU,
-            dica_extra=("coortes", "n_cursos"),
+            "% not found",
+            scale=charts.DEGREE_COLOURS,
+            extra_tooltip=("cohorts", "n_courses"),
         ),
         width="stretch",
     )
-    st.caption("O CTeSP só aparece na InfoCursos a partir da edição 2019.")
+    st.caption("CTeSP only appears in InfoCursos from the 2019 edition.")
 
-    mostrar_ano_em_que_saem(situacao, coortes)
-    mostrar_escola_ou_curso(situacao, perfil_cursos, edicao)
+    show_year_students_leave(situation, cohorts)
+    show_school_or_course(situation, course_profiles, edition)
 
 
-def mostrar_ano_em_que_saem(situacao: pd.DataFrame, coortes: pd.DataFrame) -> None:
-    """P3: a mesma coorte de CTeSP seguida até ao fim: sai no 1.º ano ou depois?"""
-    st.markdown("### Saem no 1.º ou no 2.º ano?")
-    percurso = (
-        coorte.ipt_vs_politecnicos(coortes) if not coortes.empty else pd.DataFrame()
-    )
-    if (
-        percurso.empty
-        or not ((percurso["Grau"] == "CTeSP") & (percurso["origem"] == IPT)).any()
-    ):
-        st.info("Sem dados para seguir uma coorte de CTeSP até ao fim do curso.")
+def show_year_students_leave(situation: pd.DataFrame, cohorts: pd.DataFrame) -> None:
+    """Q3: the same CTeSP cohort followed to the end: do they leave in year 1 or later?"""
+    st.markdown("### Do they leave in year 1 or year 2?")
+    path = cohort.ipt_vs_polytechnics(cohorts) if not cohorts.empty else pd.DataFrame()
+    if path.empty or not ((path["Grau"] == "CTeSP") & (path["group"] == IPT)).any():
+        st.info("No data to follow a CTeSP cohort to the end of the course.")
         return
-    percurso_ctesp = percurso[percurso["Grau"] == "CTeSP"]
-    ipt = percurso_ctesp[percurso_ctesp["origem"] == IPT].iloc[0]
-    politecnicos = percurso_ctesp[percurso_ctesp["origem"] == POLITECNICOS].iloc[0]
-    anos_de_entrada = coorte.coortes_seguidas(coortes)["CTeSP"]
+    ctesp_path = path[path["Grau"] == "CTeSP"]
+    ipt = ctesp_path[ctesp_path["group"] == IPT].iloc[0]
+    polytechnics = ctesp_path[ctesp_path["group"] == POLYTECHNICS].iloc[0]
+    entry_years = cohort.followed_cohorts(cohorts)["CTeSP"]
 
     st.caption(
-        f"Os mesmos alunos seguidos do 1.º ano até ao diploma: entraram no CTeSP em "
-        f"{anos_de_entrada}. Junta, curso a curso, a situação 1 ano após entrar com a taxa de "
-        "conclusão. “2.º ano ou depois” = ainda estava no curso 1 ano depois de entrar, mas não "
-        "o concluiu até 3 anos após o tempo esperado (5 anos depois de entrar)."
+        f"The same students followed from year 1 to the diploma: they entered CTeSP in "
+        f"{entry_years}. Links, course by course, the situation 1 year after entering with the "
+        "completion rate. “Year 2 or later” = still in the course 1 year after entering, but "
+        "had not completed it 3 years after the expected time (5 years after entering)."
     )
-    for coluna, indicador, rotulo in zip(
+    for column, indicator, label in zip(
         st.columns(3),
-        (coorte.SAIU_1_ANO, coorte.SAIU_DEPOIS, "nao_conclui_apos_1_ano"),
+        (cohort.LEFT_YEAR_1, cohort.LEFT_LATER, cohort.NOT_COMPLETING_AFTER_YEAR_1),
         (
-            "Saem no 1.º ano · IPT",
-            "Saem no 2.º ano ou depois · IPT",
-            "Dos que passam o 1.º ano, não concluem",
+            "Leave in year 1 · IPT",
+            "Leave in year 2 or later · IPT",
+            "Of those who pass year 1, do not complete",
         ),
         strict=True,
     ):
-        coluna.metric(
-            rotulo,
-            pct(ipt[indicador]),
-            delta=f"{ipt[indicador] - politecnicos[indicador]:+.1f} pp vs politécnicos",
+        column.metric(
+            label,
+            pct(ipt[indicator]),
+            delta=f"{ipt[indicator] - polytechnics[indicator]:+.1f} pp vs polytechnics",
             delta_color="inverse",
         )
-    st.altair_chart(graficos.barras_percurso(percurso_ctesp, "grupo"), width="stretch")
-    diferenca_1_ano = ipt[coorte.SAIU_1_ANO] - politecnicos[coorte.SAIU_1_ANO]
-    diferenca_depois = ipt[coorte.SAIU_DEPOIS] - politecnicos[coorte.SAIU_DEPOIS]
+    st.altair_chart(charts.path_bars(ctesp_path, "group_label"), width="stretch")
+    difference_year_1 = ipt[cohort.LEFT_YEAR_1] - polytechnics[cohort.LEFT_YEAR_1]
+    difference_later = ipt[cohort.LEFT_LATER] - polytechnics[cohort.LEFT_LATER]
     st.markdown(
-        f"Por cada **100 alunos** que entram num CTeSP do IPT, **{ipt[coorte.SAIU_1_ANO]:.0f}** "
-        f"saem do ensino superior logo no 1.º ano e **{ipt[coorte.MUDOU_1_ANO]:.0f}** mudam de "
-        f"curso ou de escola; outros **{ipt[coorte.SAIU_DEPOIS]:.0f}** passam o 1.º ano mas não "
-        "chegam a concluir. Face aos politécnicos públicos, a diferença está sobretudo "
-        f"**{'no 1.º ano' if diferenca_1_ano > diferenca_depois else 'no 2.º ano ou depois'}** "
-        f"({diferenca_1_ano:+.1f} pp no 1.º ano, {diferenca_depois:+.1f} pp depois)."
+        f"For every **100 students** who enter a CTeSP at the IPT, **{ipt[cohort.LEFT_YEAR_1]:.0f}** "
+        f"leave higher education in year 1 and **{ipt[cohort.CHANGED_YEAR_1]:.0f}** change "
+        f"course or school; another **{ipt[cohort.LEFT_LATER]:.0f}** pass year 1 but never "
+        "complete. Against the public polytechnics, the gap is mostly "
+        f"**{'in year 1' if difference_year_1 > difference_later else 'in year 2 or later'}** "
+        f"({difference_year_1:+.1f} pp in year 1, {difference_later:+.1f} pp later)."
     )
-    situacao_da_coorte = situacao[
-        (situacao["edicao"] == coorte.edicao_seguida(coortes, "CTeSP"))
-        & (situacao["Grau"] == "CTeSP")
+    situation_of_cohort = situation[
+        (situation["edition"] == cohort.followed_edition(cohorts, "CTeSP"))
+        & (situation["Grau"] == "CTeSP")
     ]
     st.caption(
-        f"IPT: {int(ipt['n_cursos'])} de {len(situacao_da_coorte)} cursos e "
-        f"{ipt[coorte.ALUNOS]:.0f} de {situacao_da_coorte[abandono.ALUNOS].sum():.0f} alunos; os "
-        "outros cursos não têm taxa de conclusão publicada para todas as suas coortes. "
-        f"Politécnicos públicos: {int(politecnicos['n_cursos'])} cursos, "
-        f"{politecnicos[coorte.ALUNOS]:.0f} alunos (inclui o IPT). “Saiu no 2.º ano ou depois” "
-        "inclui também quem mudou de curso mais tarde e os poucos ainda inscritos 5 anos depois."
+        f"IPT: {int(ipt['n_courses'])} of {len(situation_of_cohort)} courses and "
+        f"{ipt[cohort.STUDENTS]:.0f} of {situation_of_cohort[dropout.STUDENTS].sum():.0f} students; "
+        "the other courses have no completion rate published for all their cohorts. "
+        f"Public polytechnics: {int(polytechnics['n_courses'])} courses, "
+        f"{polytechnics[cohort.STUDENTS]:.0f} students (IPT included). “Left in year 2 or later” "
+        "also includes those who changed course later and the few still enrolled 5 years later."
     )
 
-    st.markdown("#### Comparação com os outros politécnicos públicos (CTeSP)")
-    por_instituicao = coorte.por_instituicao(coortes)
-    coluna_1, coluna_2 = st.columns(2)
-    with coluna_1:
-        st.markdown("**Saem no 1.º ano**")
-        mostrar_ranking(
-            por_instituicao,
-            "CTeSP",
-            coorte.SAIU_1_ANO,
-            "% saiu no 1.º ano",
-            quando=f"entradas {anos_de_entrada}",
+    st.markdown("#### Comparison with the other public polytechnics (CTeSP)")
+    by_institution = cohort.by_institution(cohorts)
+    column_1, column_2 = st.columns(2)
+    with column_1:
+        st.markdown("**Leave in year 1**")
+        show_ranking(
+            by_institution, "CTeSP", cohort.LEFT_YEAR_1, "% left in year 1",
+            when=f"entries {entry_years}", students_column=cohort.STUDENTS,
         )
-    with coluna_2:
-        st.markdown("**Saem no 2.º ano ou depois**")
-        mostrar_ranking(
-            por_instituicao,
-            "CTeSP",
-            coorte.SAIU_DEPOIS,
-            "% saiu no 2.º ano ou depois",
-            quando=f"entradas {anos_de_entrada}",
+    with column_2:
+        st.markdown("**Leave in year 2 or later**")
+        show_ranking(
+            by_institution, "CTeSP", cohort.LEFT_LATER, "% left in year 2 or later",
+            when=f"entries {entry_years}", students_column=cohort.STUDENTS,
         )
 
-    st.markdown("#### Por curso (IPT, CTeSP)")
-    cursos = coorte.cursos_do_ipt(coortes, "CTeSP")
-    st.altair_chart(graficos.barras_percurso(cursos, "curso"), width="stretch")
+    st.markdown("#### By course (IPT, CTeSP)")
+    courses = cohort.ipt_courses(cohorts, "CTeSP")
+    st.altair_chart(charts.path_bars(courses, "course"), width="stretch")
     st.caption(
-        "Ordenado pelo total que saiu sem concluir (1.º ano + depois). Em cursos com poucos "
-        "alunos, um aluno muda o valor vários pontos percentuais."
+        "Sorted by the total who left without completing (year 1 + later). In courses with few "
+        "students, one student moves the value several percentage points."
     )
 
 
-def mostrar_escola_ou_curso(
-    situacao: pd.DataFrame, perfil_cursos: pd.DataFrame, edicao: int
+def show_school_or_course(
+    situation: pd.DataFrame, course_profiles: pd.DataFrame, edition: int
 ) -> None:
-    """P3: o abandono depende da escola, do tamanho ou do perfil do curso?"""
-    st.markdown("### O abandono depende da escola ou do curso?")
-    por_escola = abandono.por_escola(situacao)
-    cursos = abandono.cursos_ctesp(situacao, perfil_cursos, edicao)
-    correlacoes = abandono.correlacoes_com_abandono(cursos)
+    """Q3: does dropout depend on the school, or on the size or profile of the course?"""
+    st.markdown("### Does dropout depend on the school or on the course?")
+    by_school = dropout.by_school(situation)
+    courses = dropout.ctesp_courses(situation, course_profiles, edition)
+    correlations = dropout.correlations_with_dropout(courses)
 
-    coluna_escolas, coluna_cursos = st.columns([1, 1])
-    with coluna_escolas:
-        mostrar_escolas_edicao_a_edicao(por_escola, edicao)
-    with coluna_cursos:
-        # o fator com a associação mais forte nesta edição (a tabela vem ordenada por |ρ|)
-        mostrar_fator_mais_forte(
-            situacao, perfil_cursos, cursos, correlacoes.iloc[0], edicao
-        )
+    schools_column, courses_column = st.columns([1, 1])
+    with schools_column:
+        show_schools_edition_by_edition(by_school, edition)
+    with courses_column:
+        # the factor with the strongest association in this edition (the table is sorted by |ρ|)
+        show_strongest_factor(situation, course_profiles, courses, correlations.iloc[0], edition)
 
-    st.markdown(f"#### Tamanho e perfil do curso vs abandono (edição {edicao})")
+    st.markdown(f"#### Course size and profile vs dropout (edition {edition})")
     st.dataframe(
-        correlacoes[["fator", "rho", "força", "n_cursos"]].rename(
-            columns={"rho": "Spearman ρ"}
-        ),
+        correlations[["factor", "rho", "strength", "n_courses"]].rename(columns={"rho": "Spearman ρ"}),
         hide_index=True,
         column_config={"Spearman ρ": st.column_config.NumberColumn(format="%+.2f")},
     )
 
-    st.markdown(f"#### Cursos CTeSP (edição {edicao})")
-    colunas = abandono.colunas_situacao(situacao)
-    tabela = (
-        cursos[["NomeCurso", "escola", abandono.ALUNOS, *colunas, "amostra_pequena"]]
-        .rename(columns={abandono.ALUNOS: "n alunos", **abandono.SITUACAO})
-        .sort_values(abandono.SITUACAO[abandono.ABANDONO], ascending=False)
+    st.markdown(f"#### CTeSP courses (edition {edition})")
+    columns = dropout.situation_columns(situation)
+    table = (
+        courses[["NomeCurso", "school", dropout.STUDENTS, *columns, "small_sample"]]
+        .rename(columns={dropout.STUDENTS: "n students", **dropout.SITUATION})
+        .sort_values(dropout.SITUATION[dropout.DROPOUT], ascending=False)
     )
     st.dataframe(
-        tabela,
+        table,
         hide_index=True,
         width="stretch",
         column_config={
-            rotulo: st.column_config.NumberColumn(format="%.1f %%")
-            for rotulo in abandono.SITUACAO.values()
+            label: st.column_config.NumberColumn(format="%.1f %%")
+            for label in dropout.SITUATION.values()
         },
     )
 
 
-def mostrar_escolas_edicao_a_edicao(por_escola: pd.DataFrame, edicao: int) -> None:
-    """Abandono por escola em cada edição: se as linhas se cruzam, a escola não o explica."""
-    st.markdown("**Por escola, edição a edição**")
+def show_schools_edition_by_edition(by_school: pd.DataFrame, edition: int) -> None:
+    """Dropout per school in each edition: if the lines cross, the school does not explain it."""
+    st.markdown("**By school, edition by edition**")
     st.altair_chart(
-        graficos.linhas(
-            por_escola,
-            "edicao",
-            abandono.ABANDONO,
-            "escola",
-            "% não encontrados",
-            escala=graficos.cores_escolas(por_escola["escola"]),
-            dica_extra=("n_cursos",),
+        charts.lines(
+            by_school,
+            "edition",
+            dropout.DROPOUT,
+            "school",
+            "% not found",
+            scale=charts.school_colours(by_school["school"]),
+            extra_tooltip=("n_courses",),
         ).properties(height=340),
         width="stretch",
     )
-    ja_foram_a_mais_baixa = abandono.escolas_que_ja_foram_a_mais_baixa(por_escola)
-    agora = por_escola[por_escola["edicao"] == edicao].sort_values(
-        abandono.ABANDONO, ascending=False
-    )
+    ever_lowest = dropout.schools_ever_lowest(by_school)
+    now = by_school[by_school["edition"] == edition].sort_values(dropout.DROPOUT, ascending=False)
     st.caption(
-        f"Edição {edicao}: "
-        + ", ".join(
-            f"{linha.escola} {pct(getattr(linha, abandono.ABANDONO))}"
-            for linha in agora.itertuples()
-        )
-        + f". {len(ja_foram_a_mais_baixa)} escolas diferentes já tiveram o abandono mais baixo: "
-        "a ordem muda de edição para edição, por isso a escola não explica o abandono de forma estável."
+        f"Edition {edition}: "
+        + ", ".join(f"{row.school} {pct(getattr(row, dropout.DROPOUT))}" for row in now.itertuples())
+        + f". {len(ever_lowest)} different schools have had the lowest dropout: the order "
+        "changes from edition to edition, so the school does not explain dropout in a stable way."
     )
 
 
-def mostrar_fator_mais_forte(
-    situacao: pd.DataFrame,
-    perfil_cursos: pd.DataFrame,
-    cursos: pd.DataFrame,
-    mais_forte: pd.Series,
-    edicao: int,
+def show_strongest_factor(
+    situation: pd.DataFrame,
+    course_profiles: pd.DataFrame,
+    courses: pd.DataFrame,
+    strongest: pd.Series,
+    edition: int,
 ) -> None:
-    """Um ponto por curso: abandono vs o fator mais associado, e se a associação se repete."""
-    st.markdown(f"**Por curso: abandono vs {mais_forte['fator']}**")
+    """One point per course: dropout vs the most associated factor, and whether it repeats."""
+    st.markdown(f"**By course: dropout vs {strongest['factor']}**")
     st.altair_chart(
-        graficos.abandono_vs_fator(
-            cursos,
-            mais_forte["coluna"],
-            mais_forte["fator"],
-            abandono.ABANDONO,
-            abandono.ALUNOS,
+        charts.dropout_vs_factor(
+            courses, strongest["column"], strongest["factor"], dropout.DROPOUT, dropout.STUDENTS
         ),
         width="stretch",
     )
-    # Uma correlação numa só edição pode ser acaso: mostra-se o intervalo nas outras edições.
-    por_edicao = abandono.correlacao_por_edicao(
-        situacao, perfil_cursos, mais_forte["coluna"]
-    )
-    anteriores = por_edicao[por_edicao["edicao"] != edicao]
+    # A correlation in a single edition can be chance: show its range in the other editions.
+    by_edition = dropout.correlation_by_edition(situation, course_profiles, strongest["column"])
+    earlier = by_edition[by_edition["edition"] != edition]
     st.caption(
-        f"Spearman ρ = {mais_forte['rho']:+.2f} ({mais_forte['força']}, {mais_forte['n_cursos']} "
-        f"cursos, edição {edicao}). Nas edições anteriores, ρ variou entre "
-        f"{anteriores['rho'].min():+.2f} e {anteriores['rho'].max():+.2f}: a associação não se "
-        "repete de forma estável. É uma associação entre cursos, não prova causa."
+        f"Spearman ρ = {strongest['rho']:+.2f} ({strongest['strength']}, {strongest['n_courses']} "
+        f"courses, edition {edition}). In earlier editions, ρ ranged from "
+        f"{earlier['rho'].min():+.2f} to {earlier['rho'].max():+.2f}: the association does not "
+        "repeat in a stable way. It is an association between courses, not proof of cause."
     )
 
 
 # --------------------------------------------------------------------------- 4. CTeSP vs licenciatura
-def mostrar_ctesp_vs_licenciatura(
-    situacao: pd.DataFrame,
-    taxa: pd.DataFrame,
-    comparacao_taxa: pd.DataFrame,
-    coortes: pd.DataFrame,
+def show_ctesp_vs_licenciatura(
+    situation: pd.DataFrame,
+    rates: pd.DataFrame,
+    rates_comparison: pd.DataFrame,
+    cohorts: pd.DataFrame,
 ) -> None:
-    """P4: abandono, conclusão e ano em que se perdem alunos, CTeSP vs licenciatura."""
-    if taxa.empty:
-        st.info("Sem dados de conclusão.")
+    """Q4: dropout, completion and the year students are lost, CTeSP vs licenciatura."""
+    if rates.empty:
+        st.info("No completion data.")
         return
-    edicao = int(taxa["edicao"].max())
-    conclusao_agora = conclusao.ipt_vs_politecnicos(taxa, comparacao_taxa)
-    no_tempo_ipt = dados.valor(
-        conclusao_agora, conclusao.NO_TEMPO_ESPERADO, "CTeSP", IPT
-    )
-    no_tempo_politecnicos = dados.valor(
-        conclusao_agora, conclusao.NO_TEMPO_ESPERADO, "CTeSP", POLITECNICOS
-    )
+    edition = int(rates["edition"].max())
+    completion_now = completion.ipt_vs_polytechnics(rates, rates_comparison)
+    in_time_ipt = data.value(completion_now, completion.IN_EXPECTED_TIME, "CTeSP", IPT)
+    in_time_polytechnics = data.value(completion_now, completion.IN_EXPECTED_TIME, "CTeSP", POLYTECHNICS)
+    if in_time_ipt is None or in_time_polytechnics is None:
+        st.info("No CTeSP completion data for the latest edition.")
+        return
 
     st.subheader(
-        f"Só {pct(no_tempo_ipt)} dos alunos de CTeSP do IPT concluem no tempo esperado, "
-        f"contra {pct(no_tempo_politecnicos)} nos politécnicos públicos"
+        f"Only {pct(in_time_ipt)} of the IPT's CTeSP students complete in the expected time, "
+        f"against {pct(in_time_polytechnics)} at the public polytechnics"
     )
     st.caption(
-        "O CTeSP dura 2 anos e a licenciatura 3. “No tempo esperado” respeita a duração de cada um."
+        "CTeSP lasts 2 years and the licenciatura 3. “Expected time” follows the length of each."
     )
 
-    st.markdown("#### Abandono (1 ano após entrar)")
+    st.markdown("#### Dropout (1 year after entering)")
     st.altair_chart(
-        graficos.linhas(
-            abandono.serie(situacao),
-            "edicao",
-            abandono.ABANDONO,
+        charts.lines(
+            dropout.series(situation),
+            "edition",
+            dropout.DROPOUT,
             "Grau",
-            "% não encontrados",
-            escala=graficos.CORES_GRAU,
-            dica_extra=("coortes",),
+            "% not found",
+            scale=charts.DEGREE_COLOURS,
+            extra_tooltip=("cohorts",),
         ),
         width="stretch",
     )
 
-    st.markdown("#### Conclusão")
+    st.markdown("#### Completion")
     st.altair_chart(
-        graficos.barras_agrupadas(
-            conclusao.em_formato_longo(conclusao_agora),
-            x="medida",
-            ordem_x=list(conclusao.CONCLUSAO.values()),
-            cor="origem",
-            escala=graficos.CORES_ORIGEM,
-            titulo_x=None,
-            titulo_y="% que concluiu",
-            facetas="Grau",
+        charts.grouped_bars(
+            completion.to_long(completion_now),
+            x="measure",
+            x_order=list(completion.COMPLETION.values()),
+            colour="group",
+            scale=charts.GROUP_COLOURS,
+            x_title=None,
+            y_title="% who completed",
+            facet="Grau",
         )
     )
     st.caption(
-        f"Edição {edicao}; alunos que entraram em "
-        + "; ".join(
-            f"{ano} ({grau})" for grau, ano in conclusao.coorte_por_grau(taxa).items()
-        )
-        + ". Cada grau segue uma coorte diferente."
+        f"Edition {edition}; students who entered in "
+        + "; ".join(f"{year} ({degree})" for degree, year in completion.cohort_by_degree(rates).items())
+        + ". Each degree follows a different cohort."
     )
-    for coluna, grau in zip(st.columns(2), dados.GRAUS, strict=True):
-        with coluna:
-            st.markdown(f"**{grau}: % que concluiu no tempo esperado**")
-            mostrar_ranking(
-                comparacao_taxa,
-                grau,
-                conclusao.NO_TEMPO_ESPERADO,
-                "% concluiu no tempo esperado",
-                quando=f"edição {edicao}",
+    for column, degree in zip(st.columns(2), data.DEGREES, strict=True):
+        with column:
+            st.markdown(f"**{degree}: % who completed in the expected time**")
+            show_ranking(
+                rates_comparison, degree, completion.IN_EXPECTED_TIME,
+                "% completed in expected time", when=f"edition {edition}",
             )
-    mostrar_percurso_por_grau(coortes)
+    show_path_by_degree(cohorts)
 
 
-def mostrar_percurso_por_grau(coortes: pd.DataFrame) -> None:
-    """P4: em que ano do curso se perdem alunos, CTeSP vs licenciatura, IPT vs politécnicos."""
-    st.markdown("#### Em que ano do curso se perdem alunos?")
-    if coortes.empty:
-        st.info("Sem dados para seguir uma coorte até ao fim do curso.")
+def show_path_by_degree(cohorts: pd.DataFrame) -> None:
+    """Q4: in which year of the course students are lost, CTeSP vs licenciatura, IPT vs polytechnics."""
+    st.markdown("#### In which year of the course are students lost?")
+    if cohorts.empty:
+        st.info("No data to follow a cohort to the end of the course.")
         return
-    percurso = coorte.ipt_vs_politecnicos(coortes)
-    st.altair_chart(graficos.barras_percurso(percurso, "grupo"), width="stretch")
-    percurso_ipt = percurso[percurso["origem"] == IPT].set_index("Grau")
-    if set(dados.GRAUS) <= set(percurso_ipt.index):
-        artigo = {"CTeSP": "o CTeSP", "Licenciatura": "a licenciatura"}
-        frases = [
-            f"{artigo[grau]} perde mais alunos "
-            f"**{'no 1.º ano' if linha[coorte.SAIU_1_ANO] > linha[coorte.SAIU_DEPOIS] else 'no 2.º ano ou depois'}** "
-            f"({linha[coorte.SAIU_1_ANO]:.0f} contra {linha[coorte.SAIU_DEPOIS]:.0f} em cada 100 que entram)"
-            for grau, linha in percurso_ipt.loc[dados.GRAUS].iterrows()
+    path = cohort.ipt_vs_polytechnics(cohorts)
+    st.altair_chart(charts.path_bars(path, "group_label"), width="stretch")
+    ipt_path = path[path["group"] == IPT].set_index("Grau")
+    if set(data.DEGREES) <= set(ipt_path.index):
+        sentences = [
+            f"{degree} loses more students "
+            f"**{'in year 1' if row[cohort.LEFT_YEAR_1] > row[cohort.LEFT_LATER] else 'in year 2 or later'}** "
+            f"({row[cohort.LEFT_YEAR_1]:.0f} against {row[cohort.LEFT_LATER]:.0f} of every 100 who enter)"
+            for degree, row in ipt_path.loc[data.DEGREES].iterrows()
         ]
-        st.markdown("No IPT, " + "; ".join(frases) + ".")
-    so_licenciaturas_de_3_anos = coorte.duracoes(coortes, "Licenciatura") == {3}
+        st.markdown("At the IPT, " + "; ".join(sentences) + ".")
+    only_3_year_licenciaturas = cohort.course_lengths(cohorts, "Licenciatura") == {3}
     st.caption(
-        "Os mesmos alunos seguidos da entrada ao diploma (situação 1 ano após entrar + taxa de "
-        "conclusão, curso a curso). Entradas: "
-        + "; ".join(
-            f"{grau} {anos}" for grau, anos in coorte.coortes_seguidas(coortes).items()
-        )
+        "The same students followed from entry to diploma (situation 1 year after entering + "
+        "completion rate, course by course). Entries: "
+        + "; ".join(f"{degree} {years}" for degree, years in cohort.followed_cohorts(cohorts).items())
         + ". "
-        + (
-            "Só licenciaturas de 3 anos: as de 4 anos seguem outra coorte. "
-            if so_licenciaturas_de_3_anos
-            else ""
-        )
-        + "Na licenciatura, “2.º ano ou depois” cobre dois anos do curso (2.º e 3.º); no CTeSP, só o 2.º."
+        + ("Only 3-year licenciaturas: the 4-year ones follow another cohort. "
+           if only_3_year_licenciaturas else "")
+        + "In the licenciatura, “year 2 or later” covers two years of the course (2nd and 3rd); "
+        "in CTeSP, only the 2nd."
     )
 
 
-# --------------------------------------------------------------------------- 5. prosseguimento
-def mostrar_prosseguimento(
-    relatorio_ipt: pd.DataFrame, nacional: pd.DataFrame, licenciados: pd.DataFrame
+# --------------------------------------------------------------------------- 5. progression
+def show_progression(
+    ipt_report: pd.DataFrame, national: pd.DataFrame, licenciatura_report: pd.DataFrame
 ) -> None:
-    """P5: quantos diplomados CTeSP seguem para licenciatura, e se ficam no IPT."""
-    if relatorio_ipt.empty:
-        st.info("Sem dados DGEEC para o CTeSP.")
+    """Q5: how many CTeSP graduates go on to a licenciatura, and whether they stay at the IPT."""
+    if ipt_report.empty:
+        st.info("No DGEEC data for CTeSP.")
         return
-    diplomados = prosseguimento.diplomados_ctesp_ipt(relatorio_ipt)
-    referencia = prosseguimento.ano_de_referencia(diplomados)
-    fica_no_ipt = prosseguimento.percentagem_que_fica_no_ipt(referencia)
+    graduates = progression.ctesp_graduates_ipt(ipt_report)
+    reference = progression.reference_year(graduates)
+    staying_at_ipt = progression.share_staying_at_ipt(reference)
 
     st.subheader(
-        f"{referencia['pct_licenciatura']:.0f} % dos diplomados CTeSP de "
-        f"{referencia['ano_letivo_diploma']} seguiram para licenciatura"
-        + (
-            f", e {fica_no_ipt:.0f} % desses ficaram no IPT"
-            if fica_no_ipt is not None
-            else ""
-        )
+        f"{reference['pct_licenciatura']:.0f}% of the {reference['graduation_year']} CTeSP "
+        "graduates went on to a licenciatura"
+        + (f", and {staying_at_ipt:.0f}% of those stayed at the IPT" if staying_at_ipt is not None else "")
     )
     st.caption(
-        "Situação no ano letivo seguinte ao diploma (relatórios DGEEC por instituição). "
-        "Mede-se 1 ano após *concluir*, não após entrar."
+        "Situation in the academic year after the diploma (DGEEC reports by institution). "
+        "Measured 1 year after *completing*, not after entering."
     )
-    coluna_1, coluna_2, coluna_3 = st.columns(3)
-    coluna_1.metric(
-        f"Seguem para licenciatura ({referencia['ano_letivo_diploma']})",
-        f"{referencia['pct_licenciatura']:.0f} %",
+    column_1, column_2, column_3 = st.columns(3)
+    column_1.metric(
+        f"Go on to a licenciatura ({reference['graduation_year']})",
+        f"{reference['pct_licenciatura']:.0f}%",
     )
-    if fica_no_ipt is not None:
-        coluna_2.metric("Desses, ficam no IPT", f"{fica_no_ipt:.0f} %")
-    coluna_3.metric("Diplomados CTeSP nesse ano", f"{int(referencia['n_diplomados'])}")
+    if staying_at_ipt is not None:
+        column_2.metric("Of those, stay at the IPT", f"{staying_at_ipt:.0f}%")
+    column_3.metric("CTeSP graduates that year", f"{int(reference['n_graduates'])}")
 
-    diplomados["ano"] = (
-        diplomados["ano_letivo_diploma"]
-        + " (n="
-        + diplomados["n_diplomados"].astype(int).astype(str)
-        + ")"
+    graduates["year"] = (
+        graduates["graduation_year"] + " (n=" + graduates["n_graduates"].astype(int).astype(str) + ")"
     )
     st.altair_chart(
-        graficos.barras_empilhadas(
-            diplomados, "ano", prosseguimento.PROSSEGUIMENTO, "Ano do diploma"
-        ),
+        charts.stacked_bars(graduates, "year", progression.PROGRESSION, "Graduation year"),
         width="stretch",
     )
 
-    st.markdown("#### IPT vs nacional: % que segue para licenciatura")
+    st.markdown("#### IPT vs national: % going on to a licenciatura")
     st.altair_chart(
-        graficos.linhas(
-            prosseguimento.ipt_vs_nacional(diplomados, nacional),
-            "ano_letivo_diploma",
+        charts.lines(
+            progression.ipt_vs_national(graduates, national),
+            "graduation_year",
             "pct_licenciatura",
-            "grupo",
+            "group",
             "%",
         ),
         width="stretch",
     )
-    if not licenciados.empty:
-        continuam = prosseguimento.licenciados_que_continuam(licenciados)
+    if not licenciatura_report.empty:
+        continuing = progression.licenciatura_graduates_continuing(licenciatura_report)
         st.caption(
-            "Para comparar: entre os licenciados do IPT, só "
-            f"{continuam['pct_continua'].min():.0f}–{continuam['pct_continua'].max():.0f} % "
-            f"continuaram a estudar no ano seguinte ({continuam['ano_letivo_diploma'].iat[0]} a "
-            f"{continuam['ano_letivo_diploma'].iat[-1]}). O CTeSP funciona muito mais como ponte."
+            "For comparison: among the IPT's licenciatura graduates, only "
+            f"{continuing['pct_continuing'].min():.0f}–{continuing['pct_continuing'].max():.0f}% "
+            f"kept studying the next year ({continuing['graduation_year'].iat[0]} to "
+            f"{continuing['graduation_year'].iat[-1]}). CTeSP works much more as a bridge."
         )
 
-    if diplomados["amostra_pequena"].any():
+    if graduates["small_sample"].any():
         st.warning(
-            f"Anos com {MAX_N_PEQUENA} ou menos diplomados (pouco fiáveis): "
-            + ", ".join(
-                diplomados.loc[diplomados["amostra_pequena"], "ano_letivo_diploma"]
-            )
+            f"Years with {SMALL_SAMPLE_MAX_N} or fewer graduates (unreliable): "
+            + ", ".join(graduates.loc[graduates["small_sample"], "graduation_year"])
         )
-    if diplomados["relatorios_discordam"].any():
-        st.warning(
-            "Há anos em que relatórios diferentes dão valores diferentes (usa-se o mais recente)."
-        )
+    if graduates["reports_disagree"].any():
+        st.warning("Some years have different values in different reports (the newest is used).")
     st.info(
-        "**Porquê mudar de escola?** Os dados mostram *quantos* vão para outra escola, mas não "
-        "*porquê*. Explicar isso (oferta de cursos, condições, localização) exigiria outra fonte, "
-        "por exemplo um inquérito."
+        "**Why change school?** The data shows *how many* go to another school, but not *why*. "
+        "Explaining that (courses on offer, conditions, location) would need another source, "
+        "for example a survey."
     )
 
 
-# --------------------------------------------------------------------------- 6. notas
-def mostrar_notas(classificacoes: pd.DataFrame, comparacao: pd.DataFrame) -> None:
-    """P6: nota final dos diplomados CTeSP face à licenciatura e aos outros politécnicos."""
-    if classificacoes.empty:
-        st.info("Sem dados de classificações.")
+# --------------------------------------------------------------------------- 6. grades
+def show_grades(final_grades: pd.DataFrame, comparison: pd.DataFrame) -> None:
+    """Q6: final grade of CTeSP graduates against the licenciatura and the other polytechnics."""
+    if final_grades.empty:
+        st.info("No grade data.")
         return
-    edicao = int(classificacoes["edicao"].max())
-    notas_agora = notas.ipt_vs_politecnicos(classificacoes, comparacao)
-    media_ipt = dados.valor(notas_agora, "nota_media", "CTeSP", IPT)
-    media_politecnicos = dados.valor(notas_agora, "nota_media", "CTeSP", POLITECNICOS)
-    # Iguais à 2.ª casa decimal: é como aparecem no ecrã.
-    if round(media_ipt, 2) == round(media_politecnicos, 2):
-        comparativo = "igual à"
+    edition = int(final_grades["edition"].max())
+    grades_now = grades.ipt_vs_polytechnics(final_grades, comparison)
+    mean_ipt = data.value(grades_now, "mean_grade", "CTeSP", IPT)
+    mean_polytechnics = data.value(grades_now, "mean_grade", "CTeSP", POLYTECHNICS)
+    if mean_ipt is None or mean_polytechnics is None:
+        st.info("No CTeSP grade data for the latest edition.")
+        return
+    # Equal to the 2nd decimal place: that is how they appear on screen.
+    if round(mean_ipt, 2) == round(mean_polytechnics, 2):
+        comparative = "equal to"
     else:
-        comparativo = "acima da" if media_ipt > media_politecnicos else "abaixo da"
+        comparative = "above" if mean_ipt > mean_polytechnics else "below"
 
     st.subheader(
-        f"Os diplomados CTeSP do IPT terminam com {media_ipt:.2f} de média, "
-        f"{comparativo} dos politécnicos públicos ({media_politecnicos:.2f})"
+        f"The IPT's CTeSP graduates finish with a mean of {mean_ipt:.2f}, "
+        f"{comparative} the public polytechnics ({mean_polytechnics:.2f})"
     )
     st.caption(
-        "Classificação final dos diplomados (2 anos de diplomados por edição), InfoCursos. "
-        "Notas mais altas não significam necessariamente mais aprendizagem: os critérios de "
-        "avaliação diferem entre cursos, graus e escolas."
+        "Final grade of graduates (2 years of graduates per edition), InfoCursos. Higher grades "
+        "do not necessarily mean more learning: assessment criteria differ between courses, "
+        "degrees and schools."
     )
-    mostrar_medias_das_notas(notas_agora)
+    show_mean_grades(grades_now)
 
-    st.markdown(f"#### Distribuição das notas (edição {edicao})")
+    st.markdown(f"#### Grade distribution (edition {edition})")
     st.altair_chart(
-        graficos.barras_agrupadas(
-            notas.distribuicao(notas_agora),
-            x="nota",
-            ordem_x=list(notas.NOTAS.values()),
-            cor="origem",
-            escala=graficos.CORES_ORIGEM,
-            titulo_x="Nota final",
-            titulo_y="% dos diplomados",
-            facetas="Grau",
+        charts.grouped_bars(
+            grades.distribution(grades_now),
+            x="grade",
+            x_order=list(grades.GRADES.values()),
+            colour="group",
+            scale=charts.GROUP_COLOURS,
+            x_title="Final grade",
+            y_title="% of graduates",
+            facet="Grau",
         )
     )
     st.markdown(
-        f"No IPT, {notas.percentagem_entre(notas_agora, 'CTeSP', IPT, 14, 16):.0f} % dos "
-        "diplomados CTeSP terminam com 14 a 16; na licenciatura, "
-        f"{notas.percentagem_entre(notas_agora, 'Licenciatura', IPT, 12, 13):.0f} % terminam com 12 ou 13."
+        f"At the IPT, {grades.share_between(grades_now, 'CTeSP', IPT, 14, 16):.0f}% of CTeSP "
+        "graduates finish with 14 to 16; in the licenciatura, "
+        f"{grades.share_between(grades_now, 'Licenciatura', IPT, 12, 13):.0f}% finish with 12 or 13."
     )
 
-    st.markdown("#### Evolução da nota média no IPT")
+    st.markdown("#### Trend of the mean grade at the IPT")
     st.altair_chart(
-        graficos.linhas(
-            notas.evolucao_nota_media(classificacoes),
-            "edicao",
+        charts.lines(
+            grades.mean_grade_trend(final_grades),
+            "edition",
             "NotaFinalMedia",
             "Grau",
-            "Nota final média",
-            escala=graficos.CORES_GRAU,
+            "Mean final grade",
+            scale=charts.DEGREE_COLOURS,
             zero=False,
         ),
         width="stretch",
     )
 
-    st.markdown("#### Comparação com os outros politécnicos públicos")
-    comparacao_com_media = notas.comparacao_com_nota_media(comparacao)
-    for coluna, grau in zip(st.columns(2), dados.GRAUS, strict=True):
-        with coluna:
-            st.markdown(f"**{grau}**")
-            mostrar_ranking(
-                comparacao_com_media,
-                grau,
-                "nota_media",
-                "Nota final média",
-                quando=f"edição {edicao}",
-                formato=".2f",
-                pontos=True,
+    st.markdown("#### Comparison with the other public polytechnics")
+    comparison_with_mean = grades.comparison_with_mean_grade(comparison)
+    for column, degree in zip(st.columns(2), data.DEGREES, strict=True):
+        with column:
+            st.markdown(f"**{degree}**")
+            show_ranking(
+                comparison_with_mean, degree, "mean_grade", "Mean final grade",
+                when=f"edition {edition}", number_format=".2f", points=True,
             )
 
 
-def mostrar_medias_das_notas(notas_agora: pd.DataFrame) -> None:
-    """Quatro métricas lado a lado: nota média de cada grau, no IPT e nos politécnicos públicos."""
-    grau_e_origem = [
-        (grau, origem) for grau in dados.GRAUS for origem in (IPT, POLITECNICOS)
-    ]
-    for coluna, (grau, origem) in zip(st.columns(4), grau_e_origem, strict=True):
-        media = dados.valor(notas_agora, "nota_media", grau, origem)
-        if media is not None:
-            rotulo = "IPT" if origem == IPT else "politécnicos"
-            coluna.metric(f"Nota média {grau} · {rotulo}", f"{media:.2f}")
+def show_mean_grades(grades_now: pd.DataFrame) -> None:
+    """Four metrics side by side: mean grade of each degree, at the IPT and at public polytechnics."""
+    degree_and_group = [(degree, group) for degree in data.DEGREES for group in (IPT, POLYTECHNICS)]
+    for column, (degree, group) in zip(st.columns(4), degree_and_group, strict=True):
+        mean = data.value(grades_now, "mean_grade", degree, group)
+        if mean is not None:
+            label = "IPT" if group == IPT else "polytechnics"
+            column.metric(f"Mean grade {degree} · {label}", f"{mean:.2f}")
 
 
-# --------------------------------------------------------------------------- conclusões
-def mostrar_conclusoes(
-    situacao: pd.DataFrame,
-    comparacao_situacao: pd.DataFrame,
-    perfil_cursos: pd.DataFrame,
-    taxa: pd.DataFrame,
-    comparacao_taxa: pd.DataFrame,
-    relatorio_ipt: pd.DataFrame,
+# --------------------------------------------------------------------------- conclusions
+def show_conclusions(
+    situation: pd.DataFrame,
+    situation_comparison: pd.DataFrame,
+    course_profiles: pd.DataFrame,
+    rates: pd.DataFrame,
+    rates_comparison: pd.DataFrame,
+    ipt_report: pd.DataFrame,
 ) -> None:
-    """As cinco conclusões e recomendações do relatório, com os números calculados agora."""
-    st.subheader("Conclusões e recomendações")
-    edicao = abandono.ultima_edicao(situacao)
-    mostrar_conclusao_abandono(situacao, comparacao_situacao)
-    mostrar_conclusao_cursos(situacao, perfil_cursos, edicao)
-    mostrar_conclusao_estrangeiros(situacao, perfil_cursos, edicao)
-    mostrar_conclusao_taxa_de_conclusao(taxa, comparacao_taxa)
-    mostrar_conclusao_prosseguimento(relatorio_ipt)
+    """The report's five conclusions and recommendations, with the numbers computed now."""
+    st.subheader("Conclusions and recommendations")
+    edition = dropout.latest_edition(situation)
+    show_conclusion_dropout(situation, situation_comparison)
+    show_conclusion_courses(situation, course_profiles, edition)
+    show_conclusion_foreign_students(situation, course_profiles, edition)
+    show_conclusion_completion(rates, rates_comparison)
+    show_conclusion_progression(ipt_report)
 
 
-def mostrar_conclusao_abandono(
-    situacao: pd.DataFrame, comparacao_situacao: pd.DataFrame
+def show_conclusion_dropout(situation: pd.DataFrame, situation_comparison: pd.DataFrame) -> None:
+    """Conclusion 1: CTeSP dropout at the IPT against the public polytechnics."""
+    situation_now = dropout.ipt_vs_polytechnics(situation, situation_comparison)
+    dropout_ipt = data.value(situation_now, dropout.DROPOUT, "CTeSP", IPT)
+    dropout_polytechnics = data.value(situation_now, dropout.DROPOUT, "CTeSP", POLYTECHNICS)
+    if dropout_ipt is None or dropout_polytechnics is None:
+        return
+    ranked = data.rank_institutions(situation_comparison, "CTeSP", dropout.DROPOUT)
+    position = data.ipt_position(ranked)
+    st.markdown(
+        f"**1. Dropout is the main problem.** {pct(dropout_ipt)} of new CTeSP students are not "
+        f"in higher education one year later ({dropout_ipt - dropout_polytechnics:+.1f} pp against "
+        f"the public polytechnics; {ordinal(position) if position else '?'} highest of {len(ranked)}). "
+        "Follow-up in year 1 is recommended.  \n"
+        "*Uncertainty:* “not found” is not the same as dropout."
+    )
+
+
+def show_conclusion_courses(situation: pd.DataFrame, course_profiles: pd.DataFrame, edition: int) -> None:
+    """Conclusion 2: the courses with most dropout, to review first."""
+    courses = dropout.ctesp_courses(situation, course_profiles, edition)
+    to_review = dropout.courses_above(courses, HIGH_DROPOUT_THRESHOLD)
+    small = int((to_review[dropout.STUDENTS] < FEW_STUDENTS).sum())
+    st.markdown(
+        "**2. Prioritise courses, not schools.** The schools swap places from edition to "
+        f"edition, but courses range from {pct(courses[dropout.DROPOUT].min())} to "
+        f"{pct(courses[dropout.DROPOUT].max())} dropout. The {len(to_review)} courses above "
+        f"{HIGH_DROPOUT_THRESHOLD}% should be the first to review: "
+        f"{join_words(list(to_review['NomeCurso']))}.  \n"
+        f"*Uncertainty:* {small} of these have fewer than {FEW_STUDENTS} students in two cohorts."
+    )
+
+
+def show_conclusion_foreign_students(
+    situation: pd.DataFrame, course_profiles: pd.DataFrame, edition: int
 ) -> None:
-    """Conclusão 1: o abandono no CTeSP do IPT face aos politécnicos públicos."""
-    situacao_agora = abandono.ipt_vs_politecnicos(situacao, comparacao_situacao)
-    abandono_ipt = dados.valor(situacao_agora, abandono.ABANDONO, "CTeSP", IPT)
-    abandono_politecnicos = dados.valor(
-        situacao_agora, abandono.ABANDONO, "CTeSP", POLITECNICOS
-    )
-    ranking_abandono = dados.ordenar_instituicoes(
-        comparacao_situacao, "CTeSP", abandono.ABANDONO
-    )
+    """Conclusion 3: foreign students, with the caveat that the association is not stable."""
+    foreign = dropout.correlation_by_edition(situation, course_profiles, "pct_foreign")
+    rho_now = foreign.loc[foreign["edition"] == edition, "rho"].iat[0]
+    earlier = foreign[foreign["edition"] != edition]
+    by_year = student_profile.indicators(course_profiles, ["AnoLetivo", "Grau"])
+    trend = student_profile.first_year_and_peak(by_year, "pct_foreign")
     st.markdown(
-        f"**1. O abandono é o principal problema.** {pct(abandono_ipt)} dos novos alunos de CTeSP "
-        f"não estão no ensino superior um ano depois ({abandono_ipt - abandono_politecnicos:+.1f} pp "
-        f"face aos politécnicos públicos; {dados.posicao_do_ipt(ranking_abandono)}.º valor mais alto "
-        f"em {len(ranking_abandono)}). Recomenda-se acompanhamento no 1.º ano.  \n"
-        "*Incerteza:* “não encontrado” não é o mesmo que abandono."
+        "**3. Understand what is happening with foreign students.** They went from "
+        f"{pct(trend['first_value'])} to as much as {pct(trend['peak_value'])} of CTeSP students, "
+        f"and in edition {edition} the courses with more foreign students have more dropout "
+        f"(ρ = {rho_now:+.2f}). It is worth finding out, with the academic services, whether these "
+        "students leave the country, change their plans or need support (language, timetables, work).  \n"
+        f"*Uncertainty:* in earlier editions, ρ ranged from {earlier['rho'].min():+.2f} to "
+        f"{earlier['rho'].max():+.2f}; it is an association between courses, not a cause."
     )
 
 
-def mostrar_conclusao_cursos(
-    situacao: pd.DataFrame, perfil_cursos: pd.DataFrame, edicao: int
-) -> None:
-    """Conclusão 2: os cursos com mais abandono, a rever primeiro."""
-    cursos = abandono.cursos_ctesp(situacao, perfil_cursos, edicao)
-    a_rever = abandono.cursos_acima_de(cursos, LIMIAR_ABANDONO_ALTO)
-    pequenos = int((a_rever[abandono.ALUNOS] < POUCOS_ALUNOS).sum())
+def show_conclusion_completion(rates: pd.DataFrame, rates_comparison: pd.DataFrame) -> None:
+    """Conclusion 4: how many complete CTeSP in the expected time, against peers."""
+    completion_now = completion.ipt_vs_polytechnics(rates, rates_comparison)
+    in_time_ipt = data.value(completion_now, completion.IN_EXPECTED_TIME, "CTeSP", IPT)
+    in_time_polytechnics = data.value(completion_now, completion.IN_EXPECTED_TIME, "CTeSP", POLYTECHNICS)
+    if in_time_ipt is None or in_time_polytechnics is None:
+        return
+    ranked = data.rank_institutions(rates_comparison, "CTeSP", completion.IN_EXPECTED_TIME)
+    position = data.ipt_position(ranked)
     st.markdown(
-        "**2. Priorizar cursos, não escolas.** As escolas trocam de posição de edição para "
-        f"edição, mas os cursos vão de {pct(cursos[abandono.ABANDONO].min())} a "
-        f"{pct(cursos[abandono.ABANDONO].max())} de abandono. Os {len(a_rever)} cursos acima de "
-        f"{LIMIAR_ABANDONO_ALTO} % devem ser os primeiros a rever: "
-        f"{enumerar(list(a_rever['NomeCurso']))}.  \n"
-        f"*Incerteza:* {pequenos} destes têm menos de {POUCOS_ALUNOS} alunos em duas coortes."
+        "**4. Completion is far below peers.** "
+        f"{pct(in_time_ipt)} complete in two years, against {pct(in_time_polytechnics)} at the "
+        f"public polytechnics ({ordinal(position) if position else '?'} of {len(ranked)}). It is worth "
+        "reviewing where students get stuck (internship, course units with more failures).  \n"
+        f"*Uncertainty:* these are students who entered in {completion.cohort_by_degree(rates).get('CTeSP')}."
     )
 
 
-def mostrar_conclusao_estrangeiros(
-    situacao: pd.DataFrame, perfil_cursos: pd.DataFrame, edicao: int
-) -> None:
-    """Conclusão 3: os alunos estrangeiros, com a ressalva de que a associação não é estável."""
-    estrangeiros = abandono.correlacao_por_edicao(
-        situacao, perfil_cursos, "pct_estrangeiros"
-    )
-    rho_agora = estrangeiros.loc[estrangeiros["edicao"] == edicao, "rho"].iat[0]
-    anteriores = estrangeiros[estrangeiros["edicao"] != edicao]
-    por_ano = perfil.indicadores(perfil_cursos, ["AnoLetivo", "Grau"])
-    evolucao = perfil.primeiro_ano_e_maximo(por_ano, "pct_estrangeiros")
+def show_conclusion_progression(ipt_report: pd.DataFrame) -> None:
+    """Conclusion 5: CTeSP as a way into the IPT's licenciaturas."""
+    graduates = progression.ctesp_graduates_ipt(ipt_report)
+    # the years with few graduates (2015/16: 5) would give a misleading range
+    reliable = graduates[~graduates["small_sample"]]
+    same, other = "pct_licenciatura_same_institution", "pct_licenciatura_other_institution"
     st.markdown(
-        "**3. Perceber o que se passa com os alunos estrangeiros.** Passaram de "
-        f"{pct(evolucao['valor_inicial'])} para até {pct(evolucao['valor_maximo'])} dos inscritos "
-        f"em CTeSP, e na edição {edicao} os cursos com mais estrangeiros têm mais abandono "
-        f"(ρ = {rho_agora:+.2f}). Vale a pena perceber, com os serviços académicos, se estes alunos "
-        "saem do país, mudam de vida ou precisam de apoio (língua, horários, trabalho).  \n"
-        f"*Incerteza:* nas edições anteriores, ρ variou entre {anteriores['rho'].min():+.2f} e "
-        f"{anteriores['rho'].max():+.2f}; é uma associação entre cursos, não causa."
+        "**5. CTeSP already feeds the IPT's licenciaturas.** "
+        f"{reliable[same].min():.0f}–{reliable[same].max():.0f}% of graduates go on to a "
+        f"licenciatura at the IPT and never more than {reliable[other].max():.0f}% go to another "
+        "school. Reducing dropout and raising completion in CTeSP is also a way to bring "
+        "students into the licenciaturas.  \n"
+        f"*Uncertainty:* the per-institution data only goes up to {graduates['graduation_year'].iat[-1]}."
     )
 
 
-def mostrar_conclusao_taxa_de_conclusao(
-    taxa: pd.DataFrame, comparacao_taxa: pd.DataFrame
-) -> None:
-    """Conclusão 4: quantos concluem o CTeSP no tempo esperado, face aos pares."""
-    conclusao_agora = conclusao.ipt_vs_politecnicos(taxa, comparacao_taxa)
-    ranking_conclusao = dados.ordenar_instituicoes(
-        comparacao_taxa, "CTeSP", conclusao.NO_TEMPO_ESPERADO
-    )
-    st.markdown(
-        "**4. A conclusão está muito abaixo dos pares.** "
-        f"{pct(dados.valor(conclusao_agora, conclusao.NO_TEMPO_ESPERADO, 'CTeSP', IPT))} concluem "
-        "em dois anos, contra "
-        f"{pct(dados.valor(conclusao_agora, conclusao.NO_TEMPO_ESPERADO, 'CTeSP', POLITECNICOS))} nos "
-        f"politécnicos públicos ({dados.posicao_do_ipt(ranking_conclusao)}.º em "
-        f"{len(ranking_conclusao)}). Convém rever onde os alunos ficam presos (estágio, unidades "
-        "curriculares com mais reprovações).  \n"
-        f"*Incerteza:* são alunos que entraram em {conclusao.coorte_por_grau(taxa).get('CTeSP')}."
-    )
-
-
-def mostrar_conclusao_prosseguimento(relatorio_ipt: pd.DataFrame) -> None:
-    """Conclusão 5: o CTeSP como porta de entrada para as licenciaturas do IPT."""
-    diplomados = prosseguimento.diplomados_ctesp_ipt(relatorio_ipt)
-    # os anos com poucos diplomados (2015/16: 5) dariam um intervalo enganador
-    fiaveis = diplomados[~diplomados["amostra_pequena"]]
-    st.markdown(
-        "**5. O CTeSP já alimenta as licenciaturas do IPT.** "
-        f"{fiaveis['pct_licenciatura_mesma_ies'].min():.0f}–{fiaveis['pct_licenciatura_mesma_ies'].max():.0f} % "
-        "dos diplomados seguem para licenciatura no IPT e nunca mais de "
-        f"{fiaveis['pct_licenciatura_outra_ies'].max():.0f} % vão para outra escola. Reduzir o abandono "
-        "e aumentar a conclusão no CTeSP é também uma forma de captar alunos para as licenciaturas.  \n"
-        f"*Incerteza:* os dados por instituição só vão até {diplomados['ano_letivo_diploma'].iat[-1]}."
-    )
-
-
-# --------------------------------------------------------------------------- dados e método
-def mostrar_dados_e_metodo() -> None:
-    """Definições, origem dos dados e registo de limpeza."""
-    st.subheader("Dados e método")
+# --------------------------------------------------------------------------- data and method
+def show_data_and_method() -> None:
+    """Definitions, origin of the data and cleaning log."""
+    st.subheader("Data and method")
     st.markdown("""
-- **Perfil e procura** = todos os inscritos no curso (não só os que entraram nesse ano), InfoCursos.
-- **Abandono** = alunos *não encontrados no ensino superior* 1 ano após entrar (InfoCursos).
-  Não é igual a abandono: pode ser estrangeiro, emprego ou regresso mais tarde.
-- **Em que ano saem** (1.º ano vs 2.º ano ou depois) = a mesma coorte seguida em duas folhas da
-  InfoCursos, ligadas curso a curso (`ic_Percurso Coorte`): *Situação após 1 ano* (cada edição
-  junta duas coortes de entrada) e *Taxa de conclusão* (uma coorte por edição; juntam-se duas).
-  “Saiu no 2.º ano ou depois” = ainda estava no curso 1 ano depois de entrar, mas não o concluiu
-  até 3 anos após o tempo esperado. Inclui quem mudou de curso mais tarde e os poucos ainda
-  inscritos. Só entram cursos com taxa de conclusão publicada para todas as suas coortes.
-- **Prosseguimento** = situação 1 ano após *concluir* o CTeSP (relatórios DGEEC por instituição).
-  É uma medida diferente do abandono, sobre outro grupo de alunos.
-- **Notas** = classificação final dos diplomados; a média das outras escolas é calculada a partir
-  da distribuição por nota (10–20).
-- As médias de escola são **ponderadas pelo n.º de alunos** de cada curso.
-- Comparação = todos os politécnicos públicos, edição mais recente da InfoCursos.
-- **Amostras pequenas** (n ≤ 5) estão incluídas e marcadas na coluna `amostra_pequena`; o
-  notebook confirma que tirá-las não muda as conclusões.
-- **Vagas**: nenhuma fonte pública agregada publica vagas e colocados dos CTeSP (são fixados
-  por cada instituição), por isso a procura é medida pelos inscritos.
-- Recolha e limpeza em `pipeline/`, contas em `analysis/`, exploração e testes em
-  `src/notebooks/analise_exploratoria.ipynb`. Cada regra de limpeza está registada abaixo.
+- **Profile and demand** = every student enrolled in the course (not only those who entered that year), InfoCursos.
+- **Dropout** = students *not found in higher education* 1 year after entering (InfoCursos).
+  It is not the same as dropout: it can be study abroad, a job or a later return.
+- **Year students leave** (year 1 vs year 2 or later) = the same cohort followed in two InfoCursos
+  sheets, linked course by course (`ic_Cohort Path`): *Situation after 1 year* (each edition pools
+  two entry cohorts) and *Completion rate* (one cohort per edition; two are pooled).
+  “Left in year 2 or later” = still in the course 1 year after entering, but had not completed it
+  3 years after the expected time. It includes those who changed course later and the few still
+  enrolled. Only courses with a completion rate published for all their cohorts are included.
+- **Progression** = situation 1 year after *completing* CTeSP (DGEEC reports by institution).
+  It is a different measure from dropout, about a different group of students.
+- **Grades** = final grade of graduates; the mean of the other schools is computed from the
+  distribution by grade (10–20).
+- School means are **weighted by the number of students** of each course.
+- Comparison = every public polytechnic, latest InfoCursos edition.
+- **Small samples** (n ≤ 5) are included and flagged in the `small_sample` column; the
+  notebooks confirm that removing them does not change the conclusions.
+- **Places offered**: no aggregated public source publishes CTeSP places and placements (each
+  institution sets them), so demand is measured by enrolled students.
+- Collection and cleaning in `pipeline/` (ingestion, extraction, cleaning), calculations in
+  `analysis/`, exploration and tests in the six notebooks of `src/notebooks/`. Every cleaning
+  rule is logged below.
 """)
-    st.markdown("#### Registo de limpeza")
-    st.dataframe(carregar("limpeza_log"), hide_index=True, width="stretch")
-    st.markdown("#### Ficheiros de origem")
+    st.markdown("#### Cleaning log")
+    st.dataframe(load("cleaning_log"), hide_index=True, width="stretch")
+    st.markdown("#### Source files")
     st.dataframe(
-        carregar("fontes"),
+        load("manifest"),
         hide_index=True,
         width="stretch",
         column_config={"url": st.column_config.LinkColumn()},
     )
 
 
-# --------------------------------------------------------------------------- página
+# --------------------------------------------------------------------------- page
 def main() -> None:
-    """Monta a página: cabeçalho e um separador por pergunta."""
-    st.set_page_config(page_title="CTeSP no IPT", layout="wide")
-    st.title("CTeSP no Politécnico de Tomar")
+    """Build the page: header and one tab per question."""
+    st.set_page_config(page_title="CTeSP at the IPT", layout="wide")
+    st.title("CTeSP at the Polytechnic of Tomar")
     st.caption(
-        "O percurso do aluno: quem entra → quantos entram → quantos abandonam → quantos concluem "
-        "→ quantos prosseguem → com que nota saem. Dados públicos da InfoCursos e da DGEEC."
+        "The student's path: who enrols → how many enrol → how many drop out → how many complete "
+        "→ how many go on → with what grade they leave. Public data from InfoCursos and DGEEC."
     )
 
-    situacao = carregar("ic_Situacao Apos 1 Ano")
-    if situacao.empty:
-        st.error("Falta data/processed/. Corre primeiro `uv run python -m pipeline`.")
+    situation = load("ic_Situacao Apos 1 Ano")
+    if situation.empty:
+        st.error("data/processed/ is missing. Run `uv run pipeline` first.")
         st.stop()
-    comparacao_situacao = carregar("ic_cmp_Situacao Apos 1 Ano")
-    perfil_cursos = perfil.perfil_por_curso(
-        carregar("ic_Inscritos por Sexo"),
-        carregar("ic_Inscritos por Nacionalidade"),
-        carregar("ic_Inscritos por Idade"),
+    situation_comparison = load("ic_cmp_Situacao Apos 1 Ano")
+    course_profiles = student_profile.profile_by_course(
+        load("ic_Inscritos por Sexo"),
+        load("ic_Inscritos por Nacionalidade"),
+        load("ic_Inscritos por Idade"),
     )
-    percurso_coorte = carregar("ic_Percurso Coorte")
-    coortes = (
-        coorte.mais_recentes(percurso_coorte)
-        if not percurso_coorte.empty
-        else percurso_coorte
-    )
-    taxa, comparacao_taxa = (
-        carregar("ic_Taxa de Conclusao"),
-        carregar("ic_cmp_Taxa de Conclusao"),
-    )
-    relatorio_ipt = carregar("dg_ctesp_ipt")
+    cohort_paths = load(cohort.SHEET)
+    cohorts = cohort.latest(cohort_paths) if not cohort_paths.empty else cohort_paths
+    rates, rates_comparison = load("ic_Taxa de Conclusao"), load("ic_cmp_Taxa de Conclusao")
+    ipt_report = load("dg_ctesp_ipt")
 
-    separadores = st.tabs(
+    tabs = st.tabs(
         [
-            "1. Quem entra",
-            "2. Procura",
-            "3. Abandono",
+            "1. Who enrols",
+            "2. Demand",
+            "3. Dropout",
             "4. CTeSP vs Licenciatura",
-            "5. Prosseguimento",
-            "6. Notas finais",
-            "Conclusões",
-            "Dados e método",
+            "5. Progression",
+            "6. Final grades",
+            "Conclusions",
+            "Data and method",
         ]
     )
-    with separadores[0]:
-        mostrar_quem_entra(perfil_cursos)
-    with separadores[1]:
-        mostrar_procura(carregar("ic_Numero Inscritos"))
-    with separadores[2]:
-        mostrar_abandono(situacao, comparacao_situacao, perfil_cursos, coortes)
-    with separadores[3]:
-        mostrar_ctesp_vs_licenciatura(situacao, taxa, comparacao_taxa, coortes)
-    with separadores[4]:
-        mostrar_prosseguimento(
-            relatorio_ipt, carregar("dg_ctesp_nacional"), carregar("dg_lic_ipt")
+    with tabs[0]:
+        show_who_enrols(course_profiles)
+    with tabs[1]:
+        show_demand(load("ic_Numero Inscritos"))
+    with tabs[2]:
+        show_dropout(situation, situation_comparison, course_profiles, cohorts)
+    with tabs[3]:
+        show_ctesp_vs_licenciatura(situation, rates, rates_comparison, cohorts)
+    with tabs[4]:
+        show_progression(ipt_report, load("dg_ctesp_national"), load("dg_lic_ipt"))
+    with tabs[5]:
+        show_grades(load("ic_Classificacoes Finais"), load("ic_cmp_Classificacoes Finais"))
+    with tabs[6]:
+        show_conclusions(
+            situation, situation_comparison, course_profiles, rates, rates_comparison, ipt_report
         )
-    with separadores[5]:
-        mostrar_notas(
-            carregar("ic_Classificacoes Finais"),
-            carregar("ic_cmp_Classificacoes Finais"),
-        )
-    with separadores[6]:
-        mostrar_conclusoes(
-            situacao,
-            comparacao_situacao,
-            perfil_cursos,
-            taxa,
-            comparacao_taxa,
-            relatorio_ipt,
-        )
-    with separadores[7]:
-        mostrar_dados_e_metodo()
+    with tabs[7]:
+        show_data_and_method()
 
 
 main()

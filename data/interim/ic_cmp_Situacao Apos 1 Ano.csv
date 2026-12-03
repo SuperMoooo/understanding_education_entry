@@ -1,4 +1,4 @@
-edicao,Estabelecimento,Grau,n_cursos,NumeroInscritosPrimeiroAnoPrimeiraVez2Anos,PercentagemDiplomadosCurso,PercentagemInscritosMesmoEstabelecimentoCurso,PercentagemOutroCursoMesmoEstabelecimento,PercentagemNoutroEstabelecimento,PercentagemNaoEncontradosEnsinoSuperior,eh_instituicao
+edition,Estabelecimento,Grau,n_courses,NumeroInscritosPrimeiroAnoPrimeiraVez2Anos,PercentagemDiplomadosCurso,PercentagemInscritosMesmoEstabelecimentoCurso,PercentagemOutroCursoMesmoEstabelecimento,PercentagemNoutroEstabelecimento,PercentagemNaoEncontradosEnsinoSuperior,is_institution
 2026,Escola Superior Náutica Infante D. Henrique,CTeSP,2,79.0,0.0,83.5493670886076,0.0,6.327848101265823,10.122784810126582,False
 2026,Instituto Politécnico da Guarda,CTeSP,10,506.0,0.1956521739130435,44.66343873517787,1.3764822134387351,1.9743083003952568,51.774308300395255,False
 2026,Instituto Politécnico de Beja,CTeSP,13,554.0,0.0,68.96750902527077,3.6057761732851983,3.9758122743682307,23.46480144404332,False

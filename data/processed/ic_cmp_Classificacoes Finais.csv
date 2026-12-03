@@ -1,4 +1,4 @@
-edicao,Estabelecimento,Grau,n_cursos,NumeroDiplomados2AnosRaides,PercentagemNota10,PercentagemNota11,PercentagemNota12,PercentagemNota13,PercentagemNota14,PercentagemNota15,PercentagemNota16,PercentagemNota17,PercentagemNota18,PercentagemNota19,PercentagemNota20,eh_instituicao
+edition,Estabelecimento,Grau,n_courses,NumeroDiplomados2AnosRaides,PercentagemNota10,PercentagemNota11,PercentagemNota12,PercentagemNota13,PercentagemNota14,PercentagemNota15,PercentagemNota16,PercentagemNota17,PercentagemNota18,PercentagemNota19,PercentagemNota20,is_institution
 2026,Escola Superior Náutica Infante D. Henrique,CTeSP,1,26,0.0,0.0,7.700000000000001,19.2,30.8,30.8,3.8,7.700000000000001,0.0,0.0,0.0,False
 2026,Instituto Politécnico da Guarda,CTeSP,9,114,0.0,2.629824561403509,7.902631578947368,19.31754385964912,27.20526315789474,21.05526315789474,13.15175438596491,5.267543859649122,1.746491228070176,1.746491228070176,0.0,False
 2026,Instituto Politécnico de Beja,CTeSP,14,283,0.0,2.474911660777385,8.473851590106007,23.31625441696113,21.55512367491166,16.96148409893993,18.35865724381625,8.12720848056537,0.7091872791519435,0.0,0.0,False

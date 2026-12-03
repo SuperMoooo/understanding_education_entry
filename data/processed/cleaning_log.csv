@@ -1,0 +1,62 @@
+sheet,rule,affected,detail
+Inscritos por Idade,4 merge renamed sheet,1,Idades -> Inscritos por Idade
+Formas Ingresso,2 harmonise Natureza,166,"{'Publico': 'Público', 'Privado': 'Privado'}"
+Formas Ingresso,2 harmonise TipoEnsino,166,"{'Politecnico': 'Politécnico', 'Universitario': 'Universitário'}"
+Formas Ingresso,2 harmonise Grau,143,{'Licenciatura 1.º ciclo': 'Licenciatura'}
+Formas Ingresso,9 flag n <= 5,2,column NumeroInscritosPrimeiroAnoPrimeiraVez2AnosRaides; not removed
+Percentil Entrada,2 harmonise Natureza,161,"{'Publico': 'Público', 'Privado': 'Privado'}"
+Percentil Entrada,2 harmonise TipoEnsino,161,"{'Politecnico': 'Politécnico', 'Universitario': 'Universitário'}"
+Percentil Entrada,2 harmonise Grau,133,{'Licenciatura 1.º ciclo': 'Licenciatura'}
+Percentil Entrada,5 long format (course x year),526,rows repeated across editions removed; the newest edition is kept
+Percentil Entrada,6 scale 0-1 -> 0-100,217,PercentilMedio
+Percentil Entrada,9 flag n <= 5,50,column NumeroMatriculadosCNA; not removed
+Situacao Apos 1 Ano,2 harmonise Natureza,347,"{'Publico': 'Público', 'Privado': 'Privado'}"
+Situacao Apos 1 Ano,2 harmonise TipoEnsino,347,"{'Politecnico': 'Politécnico', 'Universitario': 'Universitário'}"
+Situacao Apos 1 Ano,2 harmonise Grau,116,{'Licenciatura 1.º ciclo': 'Licenciatura'}
+Situacao Apos 1 Ano,1 out of scope (degree),110,Mestrado 2.º ciclo
+Situacao Apos 1 Ano,3 harmonise columns,133,PercentagemAindaInscritosCurso -> PercentagemInscritosMesmoEstabelecimentoCurso
+Situacao Apos 1 Ano,3 harmonise columns,133,PercentagemOutroCursoOutroEstabelecimento -> PercentagemNoutroEstabelecimento
+Situacao Apos 1 Ano,7 no indicators (suppressed at source),49,
+Situacao Apos 1 Ano,9 flag n <= 5,9,column NumeroInscritosPrimeiroAnoPrimeiraVez2Anos; not removed
+Classificacoes Finais,2 harmonise Natureza,386,"{'Publico': 'Público', 'Privado': 'Privado'}"
+Classificacoes Finais,2 harmonise TipoEnsino,386,"{'Politecnico': 'Politécnico', 'Universitario': 'Universitário'}"
+Classificacoes Finais,2 harmonise Grau,143,{'Licenciatura 1.º ciclo': 'Licenciatura'}
+Classificacoes Finais,1 out of scope (degree),111,Mestrado 2.º ciclo
+Classificacoes Finais,7 no indicators (suppressed at source),109,
+Classificacoes Finais,9 flag n <= 5,30,column NumeroDiplomados2AnosRaides; not removed
+Inscritos por Sexo,2 harmonise Natureza,386,"{'Publico': 'Público', 'Privado': 'Privado'}"
+Inscritos por Sexo,2 harmonise TipoEnsino,386,"{'Politecnico': 'Politécnico', 'Universitario': 'Universitário'}"
+Inscritos por Sexo,2 harmonise Grau,143,{'Licenciatura 1.º ciclo': 'Licenciatura'}
+Inscritos por Sexo,1 out of scope (degree),111,Mestrado 2.º ciclo
+Inscritos por Sexo,9 flag n <= 5,27,column NumeroInscritos; not removed
+Inscritos por Nacionalidade,2 harmonise Natureza,386,"{'Publico': 'Público', 'Privado': 'Privado'}"
+Inscritos por Nacionalidade,2 harmonise TipoEnsino,386,"{'Politecnico': 'Politécnico', 'Universitario': 'Universitário'}"
+Inscritos por Nacionalidade,2 harmonise Grau,143,{'Licenciatura 1.º ciclo': 'Licenciatura'}
+Inscritos por Nacionalidade,1 out of scope (degree),111,Mestrado 2.º ciclo
+Inscritos por Nacionalidade,9 flag n <= 5,27,column NumeroInscritos; not removed
+Desemprego Registado,2 harmonise Natureza,141,"{'Publico': 'Público', 'Privado': 'Privado'}"
+Desemprego Registado,2 harmonise TipoEnsino,141,"{'Politecnico': 'Politécnico', 'Universitario': 'Universitário'}"
+Desemprego Registado,3 harmonise columns,10,NumeroDiplomadosDesempregados (média ...) -> NumeroDiplomadosDesempregados
+Desemprego Registado,7 no indicators (suppressed at source),45,
+Desemprego Registado,8 empty/removed columns,1,Observações
+Inscritos por Idade,2 harmonise Natureza,386,"{'Publico': 'Público', 'Privado': 'Privado'}"
+Inscritos por Idade,2 harmonise TipoEnsino,386,"{'Politecnico': 'Politécnico', 'Universitario': 'Universitário'}"
+Inscritos por Idade,2 harmonise Grau,143,{'Licenciatura 1.º ciclo': 'Licenciatura'}
+Inscritos por Idade,1 out of scope (degree),111,Mestrado 2.º ciclo
+Inscritos por Idade,9 flag n <= 5,27,column NumeroTotalInscritos; not removed
+Numero Inscritos,2 harmonise Natureza,220,"{'Publico': 'Público', 'Privado': 'Privado'}"
+Numero Inscritos,2 harmonise TipoEnsino,220,"{'Politecnico': 'Politécnico', 'Universitario': 'Universitário'}"
+Numero Inscritos,1 out of scope (degree),111,Mestrado 2.º ciclo
+Numero Inscritos,5 long format (course x year),492,rows repeated across editions removed; the newest edition is kept
+Numero Inscritos,7 years with 0 enrolled (course did not exist yet),113,
+Numero Inscritos,9 flag n <= 5,28,column NumeroInscritos; not removed
+Taxa de Conclusao,2 harmonise Grau,34,{'Licenciatura 1.º ciclo': 'Licenciatura'}
+Taxa de Conclusao,1 out of scope (degree),23,Mestrado 2.º ciclo
+Taxa de Conclusao,7 no indicators (suppressed at source),35,
+Taxa de Conclusao,9 flag n <= 5,2,column NumeroInscritosPrimeiroAnoPrimeiraVez; not removed
+ic_cmp_Formas Ingresso,2 harmonise Grau,27,{'Licenciatura 1.º ciclo': 'Licenciatura'}
+ic_cmp_Situacao Apos 1 Ano,2 harmonise Grau,27,{'Licenciatura 1.º ciclo': 'Licenciatura'}
+ic_cmp_Classificacoes Finais,2 harmonise Grau,27,{'Licenciatura 1.º ciclo': 'Licenciatura'}
+ic_cmp_Taxa de Conclusao,2 harmonise Grau,27,{'Licenciatura 1.º ciclo': 'Licenciatura'}
+Cohort Path,9 flag n <= 5,6,column new_students; not removed
+dg_ctesp_ipt,9 flag n <= 5,1,

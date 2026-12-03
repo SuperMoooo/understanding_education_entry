@@ -1,34 +1,35 @@
-Percurso do aluno de CTeSP no IPT: quem entra -> quantos entram -> quantos abandonam
--> quantos concluem -> quantos prosseguem -> com que nota saem.
+The path of a CTeSP student at the IPT: who enrols -> how many enrol -> how many drop out
+-> how many complete -> how many go on -> with what grade they leave.
+Each question has its own notebook in src/notebooks/ (01_ to 06_).
 
-1. Quem entra (perfil dos alunos):
-- idade, sexo e nacionalidade dos alunos de CTeSP
-- diferenças face à licenciatura
+1. Who enrols (student profile):
+- age, sex and nationality of CTeSP students
+- differences from the licenciatura
 
-2. Procura pelo CTeSP:
-- o n.º de inscritos está a crescer ou a encolher?
-- que cursos crescem, diminuem, abriram ou fecharam?
-- (alternativa à pergunta "Vagas para o CTeSP", no fim)
+2. Demand for CTeSP:
+- is the number of enrolled students growing or shrinking?
+- which courses grow, shrink, opened or closed?
+- (alternative to the question "Places for CTeSP", at the end)
 
-3. Abandono no CTeSP:
+3. Dropout in CTeSP:
 - %
-- comparação com outras escolas
-- depende do curso ou da escola (ESTT, ESGT, ESTA)? do tamanho ou do perfil do curso?
+- comparison with other schools
+- does it depend on the course or on the school (ESTT, ESGT, ESTA)? on the size or the profile of the course?
 
 4. CTeSP vs Licenciatura:
-- % de Abandono
-- conclusão no tempo esperado
+- % dropout
+- completion in the expected time
 
-5. Prosseguimento para Licenciatura através do CTeSP:
-- % de CTeSP foi para Licenciatura
-- quantos foram para o UPTomar ou para outra escola (más condições?)
+5. Progression to a licenciatura after CTeSP:
+- % of CTeSP graduates who went on to a licenciatura
+- how many went to UPTomar or to another school (poor conditions?)
 
-6. Notas finais:
-- que nota têm os diplomados de CTeSP?
-- comparação com a licenciatura e com outros politécnicos
+6. Final grades:
+- what grade do CTeSP graduates have?
+- comparison with the licenciatura and with other polytechnics
 
-[NÃO FOI POSSÍVEL RESPONDER] Vagas para o CTeSP:
-- quantas abre e quantas preenchidas?
-- motivo: as vagas dos CTeSP são fixadas por cada instituição e nenhuma fonte pública
-  agregada (InfoCursos, DGEEC, DGES) publica vagas nem colocados. Seria preciso recolher os
-  editais de cada escola ou pedir os dados aos serviços académicos. Ver a pergunta 2 (procura).
+[COULD NOT BE ANSWERED] Places for CTeSP:
+- how many does it open and how many are filled?
+- reason: CTeSP places are set by each institution and no aggregated public source
+  (InfoCursos, DGEEC, DGES) publishes places or placements. It would take collecting each
+  school's calls for applications or asking the academic services for the data. See question 2 (demand).

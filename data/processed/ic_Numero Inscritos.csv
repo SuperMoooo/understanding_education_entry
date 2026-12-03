@@ -1,4 +1,4 @@
-CodigoUnidadeOrganica,CodigoCurso,Grau,ano,edicao_fonte,Estabelecimento,CodigoEstabelecimento,UnidadeOrganica,Natureza,TipoEnsino,NomeCurso,NumeroInscritos,amostra_pequena
+CodigoUnidadeOrganica,CodigoCurso,Grau,year,source_edition,Estabelecimento,CodigoEstabelecimento,UnidadeOrganica,Natureza,TipoEnsino,NomeCurso,NumeroInscritos,small_sample
 3241,T002,CTeSP,2015/2016,2021,Instituto Politécnico de Tomar,3240,Escola Superior de Gestão de Tomar,Público,Politécnico,Gestão Comercial e Vendas,9.0,False
 3241,T002,CTeSP,2016/2017,2022,Instituto Politécnico de Tomar,3240,Escola Superior de Gestão de Tomar,Público,Politécnico,Gestão Comercial e Vendas,7.0,False
 3241,T002,CTeSP,2017/2018,2023,Instituto Politécnico de Tomar,3240,Escola Superior de Gestão de Tomar,Público,Politécnico,Gestão Comercial e Vendas,6.0,False

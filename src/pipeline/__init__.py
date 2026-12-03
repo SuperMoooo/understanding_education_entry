@@ -1,1 +1,1 @@
-"""Download sources listed in sources.csv and build the IPT/UPTomar dataset."""
+"""Data pipeline: ingestion -> extraction -> cleaning, run by pipeline/pipeline.py."""

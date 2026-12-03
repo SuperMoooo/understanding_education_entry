@@ -12,5 +12,5 @@ wheels/
 # Jupyter autosave copies
 .ipynb_checkpoints/
 
-# Downloaded raw files (re-created by `python -m pipeline fetch`; hashes in data/manifest.csv)
+# Downloaded raw files (re-created by `uv run pipeline ingest`; hashes in data/manifest.csv)
 data/raw/
