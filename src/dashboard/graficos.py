@@ -48,7 +48,11 @@ def cores_escolas(escolas: pd.Series) -> alt.Scale:
 
 
 def ranking(
-    ordenadas: pd.DataFrame, coluna: str, titulo: str, formato: str = ".1f", pontos: bool = False
+    ordenadas: pd.DataFrame,
+    coluna: str,
+    titulo: str,
+    formato: str = ".1f",
+    pontos: bool = False,
 ) -> alt.Chart:
     """Um politécnico público por linha, do valor mais alto para o mais baixo; o IPT a verde.
 
@@ -69,7 +73,11 @@ def ranking(
             alt.Tooltip("alunos:Q", title="alunos"),
         ],
     )
-    marca = base.mark_circle(size=90, opacity=1) if pontos else base.mark_bar(cornerRadiusEnd=3)
+    marca = (
+        base.mark_circle(size=90, opacity=1)
+        if pontos
+        else base.mark_bar(cornerRadiusEnd=3)
+    )
     return marca.properties(height=ALTURA_BARRA)
 
 
@@ -83,7 +91,9 @@ def barras_empilhadas(
         var_name="indicador",
         value_name="pct",
     )
-    longa["ordem"] = longa["indicador"].map({coluna: i for i, coluna in enumerate(rotulos)})
+    longa["ordem"] = longa["indicador"].map(
+        {coluna: i for i, coluna in enumerate(rotulos)}
+    )
     longa["indicador"] = longa["indicador"].map(rotulos)
     return (
         alt.Chart(longa)
@@ -111,11 +121,16 @@ def barras_percurso(tabela: pd.DataFrame, y: str) -> alt.LayerChart:
     o número de cada segmento ficar centrado nele.
     """
     longa = tabela.melt(
-        id_vars=[y, coorte.ALUNOS], value_vars=list(coorte.PERCURSO), var_name="parte", value_name="pct"
+        id_vars=[y, coorte.ALUNOS],
+        value_vars=list(coorte.PERCURSO),
+        var_name="parte",
+        value_name="pct",
     )
     longa["pct"] = longa["pct"].fillna(0)
     longa["resultado"] = longa["parte"].map(coorte.PERCURSO)
-    longa["ordem"] = longa["parte"].map({parte: i for i, parte in enumerate(coorte.PERCURSO)})
+    longa["ordem"] = longa["parte"].map(
+        {parte: i for i, parte in enumerate(coorte.PERCURSO)}
+    )
     longa = longa.sort_values([y, "ordem"])
     longa["fim"] = longa.groupby(y)["pct"].cumsum()
     longa["inicio"] = longa["fim"] - longa["pct"]
@@ -123,7 +138,9 @@ def barras_percurso(tabela: pd.DataFrame, y: str) -> alt.LayerChart:
     longa["fundo_escuro"] = longa["parte"].isin(SEGMENTOS_ESCUROS)
 
     base = alt.Chart(longa).encode(
-        y=alt.Y(f"{y}:N", sort=list(tabela[y]), title=None, axis=alt.Axis(labelLimit=340))
+        y=alt.Y(
+            f"{y}:N", sort=list(tabela[y]), title=None, axis=alt.Axis(labelLimit=340)
+        )
     )
     barras = base.mark_bar(stroke=FUNDO, strokeWidth=2).encode(
         x=alt.X(
@@ -152,7 +169,9 @@ def barras_percurso(tabela: pd.DataFrame, y: str) -> alt.LayerChart:
         .encode(
             x="meio:Q",
             text=alt.Text("pct:Q", format=".0f"),
-            color=alt.condition(alt.datum.fundo_escuro, alt.value("#ffffff"), alt.value("#0b0b0b")),
+            color=alt.condition(
+                alt.datum.fundo_escuro, alt.value("#ffffff"), alt.value("#0b0b0b")
+            ),
         )
     )
     return (barras + numeros).properties(height=ALTURA_BARRA_EMPILHADA)
@@ -178,7 +197,9 @@ def linhas(
         .encode(
             x=alt.X(f"{x}:O", title=None),
             y=alt.Y(f"{y}:Q", title=titulo_y, scale=alt.Scale(zero=zero)),
-            color=alt.Color(f"{cor}:N", title=None, scale=escala or alt.Undefined, legend=legenda),
+            color=alt.Color(
+                f"{cor}:N", title=None, scale=escala or alt.Undefined, legend=legenda
+            ),
             tooltip=[x, cor, alt.Tooltip(f"{y}:Q", format=".1f"), *dica_extra],
         )
     )
@@ -202,7 +223,9 @@ def barras_agrupadas(
         alt.Chart(longa)
         .mark_bar(cornerRadiusEnd=3)
         .encode(
-            x=alt.X(f"{x}:N", sort=ordem_x, title=titulo_x, axis=alt.Axis(labelAngle=0)),
+            x=alt.X(
+                f"{x}:N", sort=ordem_x, title=titulo_x, axis=alt.Axis(labelAngle=0)
+            ),
             xOffset=alt.XOffset(f"{cor}:N"),
             y=alt.Y("pct:Q", title=titulo_y),
             color=alt.Color(f"{cor}:N", scale=escala, title=None),
@@ -237,7 +260,9 @@ def inscritos_por_escola(tabela: pd.DataFrame) -> alt.Chart:
     )
 
 
-def abandono_vs_fator(cursos: pd.DataFrame, fator: str, rotulo: str, abandono: str, alunos: str) -> alt.Chart:
+def abandono_vs_fator(
+    cursos: pd.DataFrame, fator: str, rotulo: str, abandono: str, alunos: str
+) -> alt.Chart:
     """Um ponto por curso: `fator` no eixo horizontal, abandono no vertical, tamanho = alunos."""
     return (
         alt.Chart(cursos.dropna(subset=[fator, abandono]))

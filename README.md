@@ -6,10 +6,11 @@ para licenciatura, conclusão) e comparação com as licenciaturas.
 ## Estrutura
 
 ```text
-pipeline/       1. recolha e limpeza: fontes -> data/processed/
-analysis/       2. as contas, um módulo por pergunta (P1 perfil ... P6 notas)
-notebooks/      3. analise_exploratoria.ipynb: a exploração e os testes aos dados
-dashboard/      4. a apresentação (Streamlit): só mostra o que analysis/ calcula
+src/
+  pipeline/     1. recolha e limpeza: fontes -> data/processed/
+  analysis/     2. as contas, um módulo por pergunta (P1 perfil ... P6 notas)
+  notebooks/    3. analise_exploratoria.ipynb: a exploração e os testes aos dados
+  dashboard/    4. a apresentação (Streamlit): só mostra o que analysis/ calcula
 data/           raw/ (fora do git) -> interim/ -> processed/
 docs/           relatório (agvd_proj1.pdf) e perguntas de investigação
 sources.csv     lista de fontes a descarregar (editada à mão)
@@ -24,9 +25,9 @@ outra edição? e sem amostras pequenas?); o dashboard só apresenta as conclus�
 ```bash
 uv sync                                   # instala tudo, incluindo pipeline/ e analysis/
 uv run python -m pipeline                 # 1. fetch + build + clean -> data/processed/
-uv run jupyter nbconvert --to notebook --execute --inplace notebooks/analise_exploratoria.ipynb
+uv run jupyter nbconvert --to notebook --execute --inplace src/notebooks/analise_exploratoria.ipynb
                                           # 3. volta a correr a exploração (ou abrir no VS Code)
-uv run streamlit run dashboard/app.py     # 4. a apresentação
+uv run streamlit run src/dashboard/app.py # 4. a apresentação
 ```
 
 Passos do pipeline em separado:

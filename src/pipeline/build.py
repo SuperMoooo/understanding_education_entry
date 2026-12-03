@@ -24,7 +24,7 @@ from . import config, extract_dgeec, extract_infocursos, percurso
 from .fetch import load_sources
 
 # Excel refuses these characters in sheet names and cuts names at 31 characters.
-FORBIDDEN_IN_SHEET_NAME = '[]:*?/\\'
+FORBIDDEN_IN_SHEET_NAME = "[]:*?/\\"
 MAX_SHEET_NAME_LENGTH = 31
 CODE_COLUMNS = ("CodigoEstabelecimento", "CodigoUnidadeOrganica", "CodigoCurso")
 
@@ -34,7 +34,9 @@ DGEEC_SHEET_DEGREE = {"dgeec_ctesp": "ctesp", "dgeec_licenciatura": "lic"}
 
 def _files_by_parser() -> dict[str, list[tuple[str, Path]]]:
     """Map parser -> [(source_id, path)] using sources.csv + data/manifest.csv."""
-    parser_by_source = {source.id: source.parser for source in load_sources() if source.enabled}
+    parser_by_source = {
+        source.id: source.parser for source in load_sources() if source.enabled
+    }
     files_by_parser: dict[str, list] = defaultdict(list)
     if not config.MANIFEST_CSV.exists():
         raise FileNotFoundError("data/manifest.csv missing: run the fetch step first")
@@ -68,7 +70,9 @@ def _infocursos_sheets(files: list[tuple[str, Path]]) -> dict[str, pd.DataFrame]
         workbook = extract_infocursos.read_workbook(path)
         edition = extract_infocursos.edition_of(path) or 0
         for name, sheet in workbook.items():
-            institution_rows[name].append(sheet[extract_infocursos.is_institution(sheet)])
+            institution_rows[name].append(
+                sheet[extract_infocursos.is_institution(sheet)]
+            )
             if name in percurso.SHEETS:
                 all_institutions[name].append(sheet)
         if edition > latest_edition:
@@ -89,7 +93,9 @@ def _infocursos_sheets(files: list[tuple[str, Path]]) -> dict[str, pd.DataFrame]
     return sheets
 
 
-def _dgeec_sheets(files_by_parser: dict[str, list[tuple[str, Path]]]) -> dict[str, pd.DataFrame]:
+def _dgeec_sheets(
+    files_by_parser: dict[str, list[tuple[str, Path]]],
+) -> dict[str, pd.DataFrame]:
     """The dg_ sheets: institution and national rows of the DGEEC reports, per degree."""
     sheets: dict[str, pd.DataFrame] = {}
     for parser, degree in DGEEC_SHEET_DEGREE.items():
@@ -102,9 +108,15 @@ def _dgeec_sheets(files_by_parser: dict[str, list[tuple[str, Path]]]) -> dict[st
         if not institution_frames:
             continue
         columns = extract_dgeec.COLUMNS[parser]
-        sheets[f"dg_{degree}_ipt"] = extract_dgeec.combine(institution_frames, columns["ies"])
-        sheets[f"dg_{degree}_nacional"] = extract_dgeec.combine(national_frames, columns["nacional"])
-        sheets[f"dg_{degree}_ipt_todas"] = pd.concat(institution_frames, ignore_index=True)
+        sheets[f"dg_{degree}_ipt"] = extract_dgeec.combine(
+            institution_frames, columns["ies"]
+        )
+        sheets[f"dg_{degree}_nacional"] = extract_dgeec.combine(
+            national_frames, columns["nacional"]
+        )
+        sheets[f"dg_{degree}_ipt_todas"] = pd.concat(
+            institution_frames, ignore_index=True
+        )
     return sheets
 
 
@@ -134,4 +146,6 @@ def write(sheets: dict[str, pd.DataFrame], xlsx: Path | None = None) -> None:
 def read(xlsx: Path | None = None) -> dict[str, pd.DataFrame]:
     """Read a workbook written by `write` (codes kept as text, so leading zeros survive)."""
     xlsx = xlsx or config.INTERIM_XLSX
-    return pd.read_excel(xlsx, sheet_name=None, dtype={column: str for column in CODE_COLUMNS})
+    return pd.read_excel(
+        xlsx, sheet_name=None, dtype={column: str for column in CODE_COLUMNS}
+    )

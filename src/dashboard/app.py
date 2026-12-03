@@ -2,20 +2,29 @@
 
 Correr na raiz do projeto:
     uv run python -m pipeline              # gera data/processed/ (só se ainda não existir)
-    uv run streamlit run dashboard/app.py
+    uv run streamlit run src/dashboard/app.py
 
 Este ficheiro só apresenta. As contas estão em `analysis/` (as mesmas do notebook
-notebooks/analise_exploratoria.ipynb, onde está a exploração e os testes) e os gráficos em
+src/notebooks/analise_exploratoria.ipynb, onde está a exploração e os testes) e os gráficos em
 graficos.py. Um separador por pergunta, pela ordem do percurso do aluno: quem entra ->
 quantos entram -> quantos abandonam -> quantos concluem -> quantos prosseguem -> com que
 nota saem. Cada separador abre com a resposta; os números são calculados, não escritos à mão.
 """
 
+import graficos  # same folder: streamlit puts the script's folder on sys.path
 import pandas as pd
 import streamlit as st
 
-import graficos
-from analysis import abandono, conclusao, coorte, dados, notas, perfil, procura, prosseguimento
+from analysis import (
+    abandono,
+    conclusao,
+    coorte,
+    dados,
+    notas,
+    perfil,
+    procura,
+    prosseguimento,
+)
 from analysis.dados import IPT, MAX_N_PEQUENA, POLITECNICOS
 
 # Limiar do relatório (secção 7) para a lista de cursos a rever primeiro.
@@ -41,7 +50,7 @@ def pct(valor: float, casas: int = 1) -> str:
 
 
 def mais_ou_menos(diferenca: float) -> str:
-    """"mais" se a diferença é positiva, "menos" se não."""
+    """ "mais" se a diferença é positiva, "menos" se não."""
     return "mais" if diferenca > 0 else "menos"
 
 
@@ -73,7 +82,9 @@ def mostrar_ranking(
     if ordenadas.empty:
         st.info("Sem dados de comparação.")
         return
-    st.altair_chart(graficos.ranking(ordenadas, coluna, titulo, formato, pontos), width="stretch")
+    st.altair_chart(
+        graficos.ranking(ordenadas, coluna, titulo, formato, pontos), width="stretch"
+    )
     legenda_ranking(ordenadas, quando)
 
 
@@ -98,7 +109,9 @@ def mostrar_quem_entra(perfil_cursos: pd.DataFrame) -> None:
         f"{ctesp['NumeroInscritos']:.0f} em CTeSP e {licenciatura['NumeroInscritos']:.0f} em "
         "licenciatura. Só há dados do IPT: o pipeline não extrai estas folhas para as outras escolas."
     )
-    for coluna, (indicador, rotulo) in zip(st.columns(3), perfil.INDICADORES.items(), strict=True):
+    for coluna, (indicador, rotulo) in zip(
+        st.columns(3), perfil.INDICADORES.items(), strict=True
+    ):
         coluna.metric(
             f"{rotulo} · CTeSP ({ano})",
             pct(ctesp[indicador]),
@@ -125,11 +138,18 @@ def mostrar_quem_entra(perfil_cursos: pd.DataFrame) -> None:
     )
 
     st.markdown("#### Evolução")
-    for coluna, (indicador, rotulo) in zip(st.columns(3), perfil.INDICADORES.items(), strict=True):
+    for coluna, (indicador, rotulo) in zip(
+        st.columns(3), perfil.INDICADORES.items(), strict=True
+    ):
         coluna.altair_chart(
             graficos.linhas(
-                por_ano, "AnoLetivo", indicador, "Grau", rotulo,
-                escala=graficos.CORES_GRAU, dica_extra=("NumeroInscritos",),
+                por_ano,
+                "AnoLetivo",
+                indicador,
+                "Grau",
+                rotulo,
+                escala=graficos.CORES_GRAU,
+                dica_extra=("NumeroInscritos",),
             ).properties(height=240),
             width="stretch",
         )
@@ -203,7 +223,9 @@ def mostrar_procura(inscritos: pd.DataFrame) -> None:
         hide_index=True,
         width="stretch",
         column_config={
-            "evolução": st.column_config.LineChartColumn(f"evolução {anos[0]}–{anos[-1]}", y_min=0)
+            "evolução": st.column_config.LineChartColumn(
+                f"evolução {anos[0]}–{anos[-1]}", y_min=0
+            )
         },
     )
     st.caption(
@@ -224,8 +246,12 @@ def mostrar_abandono(
     edicao = abandono.ultima_edicao(situacao)
     situacao_agora = abandono.ipt_vs_politecnicos(situacao, comparacao)
     abandono_ipt = dados.valor(situacao_agora, abandono.ABANDONO, "CTeSP", IPT)
-    abandono_politecnicos = dados.valor(situacao_agora, abandono.ABANDONO, "CTeSP", POLITECNICOS)
-    abandono_licenciatura = dados.valor(situacao_agora, abandono.ABANDONO, "Licenciatura", IPT)
+    abandono_politecnicos = dados.valor(
+        situacao_agora, abandono.ABANDONO, "CTeSP", POLITECNICOS
+    )
+    abandono_licenciatura = dados.valor(
+        situacao_agora, abandono.ABANDONO, "Licenciatura", IPT
+    )
 
     st.subheader(
         f"{pct(abandono_ipt)} dos novos alunos de CTeSP não estão no ensino superior um ano "
@@ -243,17 +269,25 @@ def mostrar_abandono(
         delta=f"{abandono_ipt - abandono_politecnicos:+.1f} pp vs politécnicos",
         delta_color="inverse",  # mais abandono é pior: a seta fica vermelha
     )
-    coluna_2.metric("Abandono CTeSP · politécnicos públicos", pct(abandono_politecnicos))
+    coluna_2.metric(
+        "Abandono CTeSP · politécnicos públicos", pct(abandono_politecnicos)
+    )
     coluna_3.metric("Abandono Licenciatura · IPT", pct(abandono_licenciatura))
 
     st.altair_chart(
-        graficos.barras_empilhadas(situacao_agora, "grupo", abandono.SITUACAO), width="stretch"
+        graficos.barras_empilhadas(situacao_agora, "grupo", abandono.SITUACAO),
+        width="stretch",
     )
-    st.caption(f"Edição InfoCursos {edicao}. Médias ponderadas pelo n.º de alunos de cada curso.")
+    st.caption(
+        f"Edição InfoCursos {edicao}. Médias ponderadas pelo n.º de alunos de cada curso."
+    )
 
     st.markdown("#### Comparação com os outros politécnicos públicos (CTeSP)")
     mostrar_ranking(
-        comparacao, "CTeSP", abandono.ABANDONO, "% não encontrados no ensino superior",
+        comparacao,
+        "CTeSP",
+        abandono.ABANDONO,
+        "% não encontrados no ensino superior",
         quando=f"edição {edicao}",
     )
 
@@ -261,8 +295,13 @@ def mostrar_abandono(
     serie_ctesp = abandono.serie(situacao).query("Grau == 'CTeSP'")
     st.altair_chart(
         graficos.linhas(
-            serie_ctesp, "edicao", abandono.ABANDONO, "Grau", "% não encontrados",
-            escala=graficos.CORES_GRAU, dica_extra=("coortes", "n_cursos"),
+            serie_ctesp,
+            "edicao",
+            abandono.ABANDONO,
+            "Grau",
+            "% não encontrados",
+            escala=graficos.CORES_GRAU,
+            dica_extra=("coortes", "n_cursos"),
         ),
         width="stretch",
     )
@@ -275,8 +314,13 @@ def mostrar_abandono(
 def mostrar_ano_em_que_saem(situacao: pd.DataFrame, coortes: pd.DataFrame) -> None:
     """P3: a mesma coorte de CTeSP seguida até ao fim: sai no 1.º ano ou depois?"""
     st.markdown("### Saem no 1.º ou no 2.º ano?")
-    percurso = coorte.ipt_vs_politecnicos(coortes) if not coortes.empty else pd.DataFrame()
-    if percurso.empty or not ((percurso["Grau"] == "CTeSP") & (percurso["origem"] == IPT)).any():
+    percurso = (
+        coorte.ipt_vs_politecnicos(coortes) if not coortes.empty else pd.DataFrame()
+    )
+    if (
+        percurso.empty
+        or not ((percurso["Grau"] == "CTeSP") & (percurso["origem"] == IPT)).any()
+    ):
         st.info("Sem dados para seguir uma coorte de CTeSP até ao fim do curso.")
         return
     percurso_ctesp = percurso[percurso["Grau"] == "CTeSP"]
@@ -293,7 +337,11 @@ def mostrar_ano_em_que_saem(situacao: pd.DataFrame, coortes: pd.DataFrame) -> No
     for coluna, indicador, rotulo in zip(
         st.columns(3),
         (coorte.SAIU_1_ANO, coorte.SAIU_DEPOIS, "nao_conclui_apos_1_ano"),
-        ("Saem no 1.º ano · IPT", "Saem no 2.º ano ou depois · IPT", "Dos que passam o 1.º ano, não concluem"),
+        (
+            "Saem no 1.º ano · IPT",
+            "Saem no 2.º ano ou depois · IPT",
+            "Dos que passam o 1.º ano, não concluem",
+        ),
         strict=True,
     ):
         coluna.metric(
@@ -302,9 +350,7 @@ def mostrar_ano_em_que_saem(situacao: pd.DataFrame, coortes: pd.DataFrame) -> No
             delta=f"{ipt[indicador] - politecnicos[indicador]:+.1f} pp vs politécnicos",
             delta_color="inverse",
         )
-    st.altair_chart(
-        graficos.barras_percurso(percurso_ctesp, "grupo"), width="stretch"
-    )
+    st.altair_chart(graficos.barras_percurso(percurso_ctesp, "grupo"), width="stretch")
     diferenca_1_ano = ipt[coorte.SAIU_1_ANO] - politecnicos[coorte.SAIU_1_ANO]
     diferenca_depois = ipt[coorte.SAIU_DEPOIS] - politecnicos[coorte.SAIU_DEPOIS]
     st.markdown(
@@ -334,21 +380,25 @@ def mostrar_ano_em_que_saem(situacao: pd.DataFrame, coortes: pd.DataFrame) -> No
     with coluna_1:
         st.markdown("**Saem no 1.º ano**")
         mostrar_ranking(
-            por_instituicao, "CTeSP", coorte.SAIU_1_ANO, "% saiu no 1.º ano",
+            por_instituicao,
+            "CTeSP",
+            coorte.SAIU_1_ANO,
+            "% saiu no 1.º ano",
             quando=f"entradas {anos_de_entrada}",
         )
     with coluna_2:
         st.markdown("**Saem no 2.º ano ou depois**")
         mostrar_ranking(
-            por_instituicao, "CTeSP", coorte.SAIU_DEPOIS, "% saiu no 2.º ano ou depois",
+            por_instituicao,
+            "CTeSP",
+            coorte.SAIU_DEPOIS,
+            "% saiu no 2.º ano ou depois",
             quando=f"entradas {anos_de_entrada}",
         )
 
     st.markdown("#### Por curso (IPT, CTeSP)")
     cursos = coorte.cursos_do_ipt(coortes, "CTeSP")
-    st.altair_chart(
-        graficos.barras_percurso(cursos, "curso"), width="stretch"
-    )
+    st.altair_chart(graficos.barras_percurso(cursos, "curso"), width="stretch")
     st.caption(
         "Ordenado pelo total que saiu sem concluir (1.º ano + depois). Em cursos com poucos "
         "alunos, um aluno muda o valor vários pontos percentuais."
@@ -369,11 +419,15 @@ def mostrar_escola_ou_curso(
         mostrar_escolas_edicao_a_edicao(por_escola, edicao)
     with coluna_cursos:
         # o fator com a associação mais forte nesta edição (a tabela vem ordenada por |ρ|)
-        mostrar_fator_mais_forte(situacao, perfil_cursos, cursos, correlacoes.iloc[0], edicao)
+        mostrar_fator_mais_forte(
+            situacao, perfil_cursos, cursos, correlacoes.iloc[0], edicao
+        )
 
     st.markdown(f"#### Tamanho e perfil do curso vs abandono (edição {edicao})")
     st.dataframe(
-        correlacoes[["fator", "rho", "força", "n_cursos"]].rename(columns={"rho": "Spearman ρ"}),
+        correlacoes[["fator", "rho", "força", "n_cursos"]].rename(
+            columns={"rho": "Spearman ρ"}
+        ),
         hide_index=True,
         column_config={"Spearman ρ": st.column_config.NumberColumn(format="%+.2f")},
     )
@@ -401,16 +455,26 @@ def mostrar_escolas_edicao_a_edicao(por_escola: pd.DataFrame, edicao: int) -> No
     st.markdown("**Por escola, edição a edição**")
     st.altair_chart(
         graficos.linhas(
-            por_escola, "edicao", abandono.ABANDONO, "escola", "% não encontrados",
-            escala=graficos.cores_escolas(por_escola["escola"]), dica_extra=("n_cursos",),
+            por_escola,
+            "edicao",
+            abandono.ABANDONO,
+            "escola",
+            "% não encontrados",
+            escala=graficos.cores_escolas(por_escola["escola"]),
+            dica_extra=("n_cursos",),
         ).properties(height=340),
         width="stretch",
     )
     ja_foram_a_mais_baixa = abandono.escolas_que_ja_foram_a_mais_baixa(por_escola)
-    agora = por_escola[por_escola["edicao"] == edicao].sort_values(abandono.ABANDONO, ascending=False)
+    agora = por_escola[por_escola["edicao"] == edicao].sort_values(
+        abandono.ABANDONO, ascending=False
+    )
     st.caption(
         f"Edição {edicao}: "
-        + ", ".join(f"{linha.escola} {pct(getattr(linha, abandono.ABANDONO))}" for linha in agora.itertuples())
+        + ", ".join(
+            f"{linha.escola} {pct(getattr(linha, abandono.ABANDONO))}"
+            for linha in agora.itertuples()
+        )
         + f". {len(ja_foram_a_mais_baixa)} escolas diferentes já tiveram o abandono mais baixo: "
         "a ordem muda de edição para edição, por isso a escola não explica o abandono de forma estável."
     )
@@ -427,12 +491,18 @@ def mostrar_fator_mais_forte(
     st.markdown(f"**Por curso: abandono vs {mais_forte['fator']}**")
     st.altair_chart(
         graficos.abandono_vs_fator(
-            cursos, mais_forte["coluna"], mais_forte["fator"], abandono.ABANDONO, abandono.ALUNOS
+            cursos,
+            mais_forte["coluna"],
+            mais_forte["fator"],
+            abandono.ABANDONO,
+            abandono.ALUNOS,
         ),
         width="stretch",
     )
     # Uma correlação numa só edição pode ser acaso: mostra-se o intervalo nas outras edições.
-    por_edicao = abandono.correlacao_por_edicao(situacao, perfil_cursos, mais_forte["coluna"])
+    por_edicao = abandono.correlacao_por_edicao(
+        situacao, perfil_cursos, mais_forte["coluna"]
+    )
     anteriores = por_edicao[por_edicao["edicao"] != edicao]
     st.caption(
         f"Spearman ρ = {mais_forte['rho']:+.2f} ({mais_forte['força']}, {mais_forte['n_cursos']} "
@@ -455,7 +525,9 @@ def mostrar_ctesp_vs_licenciatura(
         return
     edicao = int(taxa["edicao"].max())
     conclusao_agora = conclusao.ipt_vs_politecnicos(taxa, comparacao_taxa)
-    no_tempo_ipt = dados.valor(conclusao_agora, conclusao.NO_TEMPO_ESPERADO, "CTeSP", IPT)
+    no_tempo_ipt = dados.valor(
+        conclusao_agora, conclusao.NO_TEMPO_ESPERADO, "CTeSP", IPT
+    )
     no_tempo_politecnicos = dados.valor(
         conclusao_agora, conclusao.NO_TEMPO_ESPERADO, "CTeSP", POLITECNICOS
     )
@@ -471,8 +543,13 @@ def mostrar_ctesp_vs_licenciatura(
     st.markdown("#### Abandono (1 ano após entrar)")
     st.altair_chart(
         graficos.linhas(
-            abandono.serie(situacao), "edicao", abandono.ABANDONO, "Grau", "% não encontrados",
-            escala=graficos.CORES_GRAU, dica_extra=("coortes",),
+            abandono.serie(situacao),
+            "edicao",
+            abandono.ABANDONO,
+            "Grau",
+            "% não encontrados",
+            escala=graficos.CORES_GRAU,
+            dica_extra=("coortes",),
         ),
         width="stretch",
     )
@@ -492,15 +569,20 @@ def mostrar_ctesp_vs_licenciatura(
     )
     st.caption(
         f"Edição {edicao}; alunos que entraram em "
-        + "; ".join(f"{ano} ({grau})" for grau, ano in conclusao.coorte_por_grau(taxa).items())
+        + "; ".join(
+            f"{ano} ({grau})" for grau, ano in conclusao.coorte_por_grau(taxa).items()
+        )
         + ". Cada grau segue uma coorte diferente."
     )
     for coluna, grau in zip(st.columns(2), dados.GRAUS, strict=True):
         with coluna:
             st.markdown(f"**{grau}: % que concluiu no tempo esperado**")
             mostrar_ranking(
-                comparacao_taxa, grau, conclusao.NO_TEMPO_ESPERADO,
-                "% concluiu no tempo esperado", quando=f"edição {edicao}",
+                comparacao_taxa,
+                grau,
+                conclusao.NO_TEMPO_ESPERADO,
+                "% concluiu no tempo esperado",
+                quando=f"edição {edicao}",
             )
     mostrar_percurso_por_grau(coortes)
 
@@ -512,9 +594,7 @@ def mostrar_percurso_por_grau(coortes: pd.DataFrame) -> None:
         st.info("Sem dados para seguir uma coorte até ao fim do curso.")
         return
     percurso = coorte.ipt_vs_politecnicos(coortes)
-    st.altair_chart(
-        graficos.barras_percurso(percurso, "grupo"), width="stretch"
-    )
+    st.altair_chart(graficos.barras_percurso(percurso, "grupo"), width="stretch")
     percurso_ipt = percurso[percurso["origem"] == IPT].set_index("Grau")
     if set(dados.GRAUS) <= set(percurso_ipt.index):
         artigo = {"CTeSP": "o CTeSP", "Licenciatura": "a licenciatura"}
@@ -529,9 +609,15 @@ def mostrar_percurso_por_grau(coortes: pd.DataFrame) -> None:
     st.caption(
         "Os mesmos alunos seguidos da entrada ao diploma (situação 1 ano após entrar + taxa de "
         "conclusão, curso a curso). Entradas: "
-        + "; ".join(f"{grau} {anos}" for grau, anos in coorte.coortes_seguidas(coortes).items())
+        + "; ".join(
+            f"{grau} {anos}" for grau, anos in coorte.coortes_seguidas(coortes).items()
+        )
         + ". "
-        + ("Só licenciaturas de 3 anos: as de 4 anos seguem outra coorte. " if so_licenciaturas_de_3_anos else "")
+        + (
+            "Só licenciaturas de 3 anos: as de 4 anos seguem outra coorte. "
+            if so_licenciaturas_de_3_anos
+            else ""
+        )
         + "Na licenciatura, “2.º ano ou depois” cobre dois anos do curso (2.º e 3.º); no CTeSP, só o 2.º."
     )
 
@@ -551,7 +637,11 @@ def mostrar_prosseguimento(
     st.subheader(
         f"{referencia['pct_licenciatura']:.0f} % dos diplomados CTeSP de "
         f"{referencia['ano_letivo_diploma']} seguiram para licenciatura"
-        + (f", e {fica_no_ipt:.0f} % desses ficaram no IPT" if fica_no_ipt is not None else "")
+        + (
+            f", e {fica_no_ipt:.0f} % desses ficaram no IPT"
+            if fica_no_ipt is not None
+            else ""
+        )
     )
     st.caption(
         "Situação no ano letivo seguinte ao diploma (relatórios DGEEC por instituição). "
@@ -567,10 +657,15 @@ def mostrar_prosseguimento(
     coluna_3.metric("Diplomados CTeSP nesse ano", f"{int(referencia['n_diplomados'])}")
 
     diplomados["ano"] = (
-        diplomados["ano_letivo_diploma"] + " (n=" + diplomados["n_diplomados"].astype(int).astype(str) + ")"
+        diplomados["ano_letivo_diploma"]
+        + " (n="
+        + diplomados["n_diplomados"].astype(int).astype(str)
+        + ")"
     )
     st.altair_chart(
-        graficos.barras_empilhadas(diplomados, "ano", prosseguimento.PROSSEGUIMENTO, "Ano do diploma"),
+        graficos.barras_empilhadas(
+            diplomados, "ano", prosseguimento.PROSSEGUIMENTO, "Ano do diploma"
+        ),
         width="stretch",
     )
 
@@ -578,7 +673,10 @@ def mostrar_prosseguimento(
     st.altair_chart(
         graficos.linhas(
             prosseguimento.ipt_vs_nacional(diplomados, nacional),
-            "ano_letivo_diploma", "pct_licenciatura", "grupo", "%",
+            "ano_letivo_diploma",
+            "pct_licenciatura",
+            "grupo",
+            "%",
         ),
         width="stretch",
     )
@@ -594,7 +692,9 @@ def mostrar_prosseguimento(
     if diplomados["amostra_pequena"].any():
         st.warning(
             f"Anos com {MAX_N_PEQUENA} ou menos diplomados (pouco fiáveis): "
-            + ", ".join(diplomados.loc[diplomados["amostra_pequena"], "ano_letivo_diploma"])
+            + ", ".join(
+                diplomados.loc[diplomados["amostra_pequena"], "ano_letivo_diploma"]
+            )
         )
     if diplomados["relatorios_discordam"].any():
         st.warning(
@@ -656,8 +756,13 @@ def mostrar_notas(classificacoes: pd.DataFrame, comparacao: pd.DataFrame) -> Non
     st.markdown("#### Evolução da nota média no IPT")
     st.altair_chart(
         graficos.linhas(
-            notas.evolucao_nota_media(classificacoes), "edicao", "NotaFinalMedia", "Grau",
-            "Nota final média", escala=graficos.CORES_GRAU, zero=False,
+            notas.evolucao_nota_media(classificacoes),
+            "edicao",
+            "NotaFinalMedia",
+            "Grau",
+            "Nota final média",
+            escala=graficos.CORES_GRAU,
+            zero=False,
         ),
         width="stretch",
     )
@@ -668,14 +773,21 @@ def mostrar_notas(classificacoes: pd.DataFrame, comparacao: pd.DataFrame) -> Non
         with coluna:
             st.markdown(f"**{grau}**")
             mostrar_ranking(
-                comparacao_com_media, grau, "nota_media", "Nota final média",
-                quando=f"edição {edicao}", formato=".2f", pontos=True,
+                comparacao_com_media,
+                grau,
+                "nota_media",
+                "Nota final média",
+                quando=f"edição {edicao}",
+                formato=".2f",
+                pontos=True,
             )
 
 
 def mostrar_medias_das_notas(notas_agora: pd.DataFrame) -> None:
     """Quatro métricas lado a lado: nota média de cada grau, no IPT e nos politécnicos públicos."""
-    grau_e_origem = [(grau, origem) for grau in dados.GRAUS for origem in (IPT, POLITECNICOS)]
+    grau_e_origem = [
+        (grau, origem) for grau in dados.GRAUS for origem in (IPT, POLITECNICOS)
+    ]
     for coluna, (grau, origem) in zip(st.columns(4), grau_e_origem, strict=True):
         media = dados.valor(notas_agora, "nota_media", grau, origem)
         if media is not None:
@@ -702,12 +814,18 @@ def mostrar_conclusoes(
     mostrar_conclusao_prosseguimento(relatorio_ipt)
 
 
-def mostrar_conclusao_abandono(situacao: pd.DataFrame, comparacao_situacao: pd.DataFrame) -> None:
+def mostrar_conclusao_abandono(
+    situacao: pd.DataFrame, comparacao_situacao: pd.DataFrame
+) -> None:
     """Conclusão 1: o abandono no CTeSP do IPT face aos politécnicos públicos."""
     situacao_agora = abandono.ipt_vs_politecnicos(situacao, comparacao_situacao)
     abandono_ipt = dados.valor(situacao_agora, abandono.ABANDONO, "CTeSP", IPT)
-    abandono_politecnicos = dados.valor(situacao_agora, abandono.ABANDONO, "CTeSP", POLITECNICOS)
-    ranking_abandono = dados.ordenar_instituicoes(comparacao_situacao, "CTeSP", abandono.ABANDONO)
+    abandono_politecnicos = dados.valor(
+        situacao_agora, abandono.ABANDONO, "CTeSP", POLITECNICOS
+    )
+    ranking_abandono = dados.ordenar_instituicoes(
+        comparacao_situacao, "CTeSP", abandono.ABANDONO
+    )
     st.markdown(
         f"**1. O abandono é o principal problema.** {pct(abandono_ipt)} dos novos alunos de CTeSP "
         f"não estão no ensino superior um ano depois ({abandono_ipt - abandono_politecnicos:+.1f} pp "
@@ -717,7 +835,9 @@ def mostrar_conclusao_abandono(situacao: pd.DataFrame, comparacao_situacao: pd.D
     )
 
 
-def mostrar_conclusao_cursos(situacao: pd.DataFrame, perfil_cursos: pd.DataFrame, edicao: int) -> None:
+def mostrar_conclusao_cursos(
+    situacao: pd.DataFrame, perfil_cursos: pd.DataFrame, edicao: int
+) -> None:
     """Conclusão 2: os cursos com mais abandono, a rever primeiro."""
     cursos = abandono.cursos_ctesp(situacao, perfil_cursos, edicao)
     a_rever = abandono.cursos_acima_de(cursos, LIMIAR_ABANDONO_ALTO)
@@ -736,7 +856,9 @@ def mostrar_conclusao_estrangeiros(
     situacao: pd.DataFrame, perfil_cursos: pd.DataFrame, edicao: int
 ) -> None:
     """Conclusão 3: os alunos estrangeiros, com a ressalva de que a associação não é estável."""
-    estrangeiros = abandono.correlacao_por_edicao(situacao, perfil_cursos, "pct_estrangeiros")
+    estrangeiros = abandono.correlacao_por_edicao(
+        situacao, perfil_cursos, "pct_estrangeiros"
+    )
     rho_agora = estrangeiros.loc[estrangeiros["edicao"] == edicao, "rho"].iat[0]
     anteriores = estrangeiros[estrangeiros["edicao"] != edicao]
     por_ano = perfil.indicadores(perfil_cursos, ["AnoLetivo", "Grau"])
@@ -752,10 +874,14 @@ def mostrar_conclusao_estrangeiros(
     )
 
 
-def mostrar_conclusao_taxa_de_conclusao(taxa: pd.DataFrame, comparacao_taxa: pd.DataFrame) -> None:
+def mostrar_conclusao_taxa_de_conclusao(
+    taxa: pd.DataFrame, comparacao_taxa: pd.DataFrame
+) -> None:
     """Conclusão 4: quantos concluem o CTeSP no tempo esperado, face aos pares."""
     conclusao_agora = conclusao.ipt_vs_politecnicos(taxa, comparacao_taxa)
-    ranking_conclusao = dados.ordenar_instituicoes(comparacao_taxa, "CTeSP", conclusao.NO_TEMPO_ESPERADO)
+    ranking_conclusao = dados.ordenar_instituicoes(
+        comparacao_taxa, "CTeSP", conclusao.NO_TEMPO_ESPERADO
+    )
     st.markdown(
         "**4. A conclusão está muito abaixo dos pares.** "
         f"{pct(dados.valor(conclusao_agora, conclusao.NO_TEMPO_ESPERADO, 'CTeSP', IPT))} concluem "
@@ -808,7 +934,7 @@ def mostrar_dados_e_metodo() -> None:
 - **Vagas**: nenhuma fonte pública agregada publica vagas e colocados dos CTeSP (são fixados
   por cada instituição), por isso a procura é medida pelos inscritos.
 - Recolha e limpeza em `pipeline/`, contas em `analysis/`, exploração e testes em
-  `notebooks/analise_exploratoria.ipynb`. Cada regra de limpeza está registada abaixo.
+  `src/notebooks/analise_exploratoria.ipynb`. Cada regra de limpeza está registada abaixo.
 """)
     st.markdown("#### Registo de limpeza")
     st.dataframe(carregar("limpeza_log"), hide_index=True, width="stretch")
@@ -842,20 +968,29 @@ def main() -> None:
         carregar("ic_Inscritos por Idade"),
     )
     percurso_coorte = carregar("ic_Percurso Coorte")
-    coortes = coorte.mais_recentes(percurso_coorte) if not percurso_coorte.empty else percurso_coorte
-    taxa, comparacao_taxa = carregar("ic_Taxa de Conclusao"), carregar("ic_cmp_Taxa de Conclusao")
+    coortes = (
+        coorte.mais_recentes(percurso_coorte)
+        if not percurso_coorte.empty
+        else percurso_coorte
+    )
+    taxa, comparacao_taxa = (
+        carregar("ic_Taxa de Conclusao"),
+        carregar("ic_cmp_Taxa de Conclusao"),
+    )
     relatorio_ipt = carregar("dg_ctesp_ipt")
 
-    separadores = st.tabs([
-        "1. Quem entra",
-        "2. Procura",
-        "3. Abandono",
-        "4. CTeSP vs Licenciatura",
-        "5. Prosseguimento",
-        "6. Notas finais",
-        "Conclusões",
-        "Dados e método",
-    ])
+    separadores = st.tabs(
+        [
+            "1. Quem entra",
+            "2. Procura",
+            "3. Abandono",
+            "4. CTeSP vs Licenciatura",
+            "5. Prosseguimento",
+            "6. Notas finais",
+            "Conclusões",
+            "Dados e método",
+        ]
+    )
     with separadores[0]:
         mostrar_quem_entra(perfil_cursos)
     with separadores[1]:
@@ -865,12 +1000,22 @@ def main() -> None:
     with separadores[3]:
         mostrar_ctesp_vs_licenciatura(situacao, taxa, comparacao_taxa, coortes)
     with separadores[4]:
-        mostrar_prosseguimento(relatorio_ipt, carregar("dg_ctesp_nacional"), carregar("dg_lic_ipt"))
+        mostrar_prosseguimento(
+            relatorio_ipt, carregar("dg_ctesp_nacional"), carregar("dg_lic_ipt")
+        )
     with separadores[5]:
-        mostrar_notas(carregar("ic_Classificacoes Finais"), carregar("ic_cmp_Classificacoes Finais"))
+        mostrar_notas(
+            carregar("ic_Classificacoes Finais"),
+            carregar("ic_cmp_Classificacoes Finais"),
+        )
     with separadores[6]:
         mostrar_conclusoes(
-            situacao, comparacao_situacao, perfil_cursos, taxa, comparacao_taxa, relatorio_ipt
+            situacao,
+            comparacao_situacao,
+            perfil_cursos,
+            taxa,
+            comparacao_taxa,
+            relatorio_ipt,
         )
     with separadores[7]:
         mostrar_dados_e_metodo()

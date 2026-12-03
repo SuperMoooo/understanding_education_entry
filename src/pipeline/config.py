@@ -2,7 +2,8 @@
 
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+# This file is src/pipeline/config.py: three levels up is the project root (sources.csv, data/).
+ROOT = Path(__file__).resolve().parents[2]
 SOURCES_CSV = ROOT / "sources.csv"
 RAW_DIR = ROOT / "data" / "raw"  # 1. fetch: original files
 INTERIM_DIR = ROOT / "data" / "interim"  # 2. build: extracted, filtered to the institution

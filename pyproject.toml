@@ -20,13 +20,13 @@ dependencies = [
 ]
 
 # Instala `pipeline` e `analysis` no .venv (em modo editável, com `uv sync`), para que o
-# notebook (notebooks/) e o dashboard (dashboard/) os importem a partir de qualquer pasta.
+# notebook (src/notebooks/) e o dashboard (src/dashboard/) os importem a partir de qualquer pasta.
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["pipeline", "analysis"]
+packages = ["src/pipeline", "src/analysis"]
 
 [dependency-groups]
 dev = [

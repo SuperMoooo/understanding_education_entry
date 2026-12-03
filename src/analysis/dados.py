@@ -1,6 +1,6 @@
 """Ler as tabelas limpas e as contas que todas as perguntas partilham.
 
-O notebook (notebooks/) e o dashboard (dashboard/) calculam tudo com o pacote `analysis`,
+O notebook (src/notebooks/) e o dashboard (src/dashboard/) calculam tudo com o pacote `analysis`,
 por isso mostram sempre os mesmos números. Só se lê data/processed/; para o recriar:
 `uv run python -m pipeline`.
 """
@@ -56,7 +56,9 @@ def media_ponderada(
     linhas = []
     for chave, grupo in tabela.groupby(por):
         # groupby com uma lista devolve sempre a chave como tuplo
-        linha = dict(zip(por, chave if isinstance(chave, tuple) else (chave,), strict=True))
+        linha = dict(
+            zip(por, chave if isinstance(chave, tuple) else (chave,), strict=True)
+        )
         linha["n_cursos"] = len(grupo)
         linha[peso] = grupo[peso].sum()
         for coluna in colunas:
@@ -93,7 +95,9 @@ def valor(tabela: pd.DataFrame, coluna: str, grau: str, origem: str | None = Non
     return tabela.loc[linhas, coluna].iat[0] if linhas.any() else None
 
 
-def ordenar_instituicoes(comparacao: pd.DataFrame, grau: str, coluna: str) -> pd.DataFrame:
+def ordenar_instituicoes(
+    comparacao: pd.DataFrame, grau: str, coluna: str
+) -> pd.DataFrame:
     """Os politécnicos públicos de um grau, do valor mais alto de `coluna` para o mais baixo.
 
     Acrescenta `nome` (abreviado para caber no gráfico), `alunos` (o n.º de alunos em que
