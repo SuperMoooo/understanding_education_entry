@@ -1,0 +1,16 @@
+{
+  "name": "ctesp-ipt-presentation",
+  "version": "1.0.0",
+  "description": "Generator of the CTeSP at IPT talk (ctesp-ipt.pptx)",
+  "scripts": {
+    "build": "node -e \"process.env.NODE_PATH=require('path').join(process.cwd(),'node_modules');require('child_process').execFileSync(process.execPath,['build-ctesp-ipt.js'],{stdio:'inherit',env:process.env})\""
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "pptxgenjs": "^4.0.1"
+  },
+  "private": true
+}
